@@ -82,6 +82,8 @@ type ComfyManager struct {
 	active  atomic.Int32
 	warm    atomic.Bool
 	lastJob atomic.Int64 // unix nanos of the last finished job
+	// comfySince is when the machine last entered the comfy role (unix nanos).
+	comfySince atomic.Int64
 
 	// slot admits one job OR one switch at a time. Refusing instead of queueing lets the
 	// dispatcher send the job to another machine.
@@ -405,6 +407,24 @@ func (m *ComfyManager) bridgeMux() *http.ServeMux {
 			json.NewEncoder(w).Encode(res)
 		}
 	})
+	mux.HandleFunc("/comfy/release", func(w http.ResponseWriter, r *http.Request) {
+		// A text request asks this machine to give its GPU back to vLLM. Idempotent: 200 means
+		// "vLLM is serving here now"; 503 means "not reclaimable right now".
+		if r.Method != http.MethodPost {
+			writeJSONError(w, "Only POST allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		err := m.ReleaseForText(time.Duration(m.cfg.ReclaimIdleSec) * time.Second)
+		switch {
+		case err != nil && retryElsewhere(err):
+			writeJSONError(w, err.Error(), http.StatusServiceUnavailable)
+		case err != nil:
+			writeJSONError(w, err.Error(), http.StatusBadGateway)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"engine": m.Engine()})
+		}
+	})
 	mux.HandleFunc("/comfy/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"engine": m.Engine(), "warm": m.Warm(), "active": m.ActiveJobs()})
@@ -556,49 +576,59 @@ func (d *LocalDispatcher) comfyView() (cands []comfyCand, n, comfyish int) {
 	return cands, n, comfyish
 }
 
-// runOnPeer runs a job on a peer's bridge through the proxy tunnel, one request/response.
-func (d *LocalDispatcher) runOnPeer(ctx context.Context, c comfyCand, job ComfyJob, timeout time.Duration) (*ComfyResult, error) {
-	pid, err := peer.Decode(c.PeerID)
+// bridgePost POSTs body to a peer's bridge through the proxy tunnel and returns the status and
+// response body. One request, one response.
+func (d *LocalDispatcher) bridgePost(ctx context.Context, peerID string, port int, path string, body []byte, timeout time.Duration) (int, []byte, error) {
+	pid, err := peer.Decode(peerID)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	stream, err := d.host.NewStream(ctx, pid, ProxyProtocolID)
 	if err != nil {
-		return nil, fmt.Errorf("連線遠端節點失敗: %w", err)
+		return 0, nil, fmt.Errorf("連線遠端節點失敗: %w", err)
 	}
 	defer stream.Close()
 	if dl, ok := ctx.Deadline(); ok {
 		stream.SetDeadline(dl)
 	}
-	if err := binary.Write(stream, binary.BigEndian, uint16(c.BridgePort)); err != nil {
-		return nil, err
+	if err := binary.Write(stream, binary.BigEndian, uint16(port)); err != nil {
+		return 0, nil, err
 	}
-	body, _ := json.Marshal(job)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/comfy/run", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Host = fmt.Sprintf("127.0.0.1:%d", c.BridgePort)
+	req.Host = fmt.Sprintf("127.0.0.1:%d", port)
 	if err := req.Write(stream); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(stream), req)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
 	if err != nil {
+		return 0, nil, err
+	}
+	return resp.StatusCode, data, nil
+}
+
+// runOnPeer runs a job on a peer's bridge.
+func (d *LocalDispatcher) runOnPeer(ctx context.Context, c comfyCand, job ComfyJob, timeout time.Duration) (*ComfyResult, error) {
+	body, _ := json.Marshal(job)
+	code, data, err := d.bridgePost(ctx, c.PeerID, c.BridgePort, "/comfy/run", body, timeout)
+	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusServiceUnavailable {
+	if code == http.StatusServiceUnavailable {
 		return nil, fmt.Errorf("%w: %s", ErrComfyBusy, extractErrMessage(data))
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("遠端節點回傳 %d: %s", resp.StatusCode, extractErrMessage(data))
+	if code != http.StatusOK {
+		return nil, fmt.Errorf("遠端節點回傳 %d: %s", code, extractErrMessage(data))
 	}
 	var res ComfyResult
 	if err := json.Unmarshal(data, &res); err != nil {
@@ -606,6 +636,87 @@ func (d *LocalDispatcher) runOnPeer(ctx context.Context, c comfyCand, job ComfyJ
 	}
 	res.NodeID = c.PeerID
 	return &res, nil
+}
+
+// noIdleTextMachine is true when no machine that serves text is idle right now: this node's own
+// vLLM is unusable or busy, and every peer that serves text has work in flight.
+func (d *LocalDispatcher) noIdleTextMachine(textPeers []string, peers map[string]GPUInfo) bool {
+	if d.localTextUsable() && d.localTextActive() == 0 {
+		return false
+	}
+	for _, id := range textPeers {
+		if peerIdleForText(peers[id]) {
+			return false
+		}
+	}
+	return true
+}
+
+// reclaimForText turns ONE idle comfy machine back into a vLLM machine so a text request has an
+// idle machine to run on. It is the mirror of switching a vLLM machine for a workflow, with the
+// same rules: never a machine with a job, only one that has been idle for reclaim_idle_sec, and
+// only one switch in flight per gateway so a burst of text cannot flip the whole ComfyUI side.
+//
+// It returns where text can now go: local=true if this very node was flipped, or the peer ID of
+// the flipped machine; both empty/false means nothing was reclaimed and the caller keeps its
+// normal behaviour (queue on the busy vLLM machines).
+func (d *LocalDispatcher) reclaimForText(ctx context.Context, peers map[string]GPUInfo) (peerID string, local bool) {
+	cfg := d.app.Config.Comfy
+	if !cfg.reclaimEnabled() {
+		return "", false
+	}
+	if !d.reclaiming.CompareAndSwap(false, true) {
+		return "", false
+	}
+	defer d.reclaiming.Store(false)
+
+	minIdle := time.Duration(cfg.ReclaimIdleSec) * time.Second
+	timeout := time.Duration(cfg.ReclaimTimeoutSec) * time.Second
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	// This node first: no network hop.
+	if m := d.app.Comfy; m != nil && m.Engine() == EngineComfy && m.ActiveJobs() == 0 && m.IdleFor() >= minIdle {
+		if err := m.ReleaseForText(minIdle); err == nil {
+			return "", true
+		}
+	}
+
+	// Otherwise the peer that has been idle the longest.
+	self := d.host.ID().String()
+	var best GPUInfo
+	for _, p := range peers {
+		if p.NodeID == "" || p.NodeID == self || p.Role == RoleRelay || p.Summary == "No GPU Detected" {
+			continue
+		}
+		if p.Engine != EngineComfy || p.ComfyActive > 0 || p.ComfyBridgePort <= 0 || d.reservedRecently(p.NodeID) {
+			continue
+		}
+		if time.Duration(p.ComfyIdleSec)*time.Second < minIdle {
+			continue
+		}
+		if best.NodeID == "" || p.ComfyIdleSec > best.ComfyIdleSec {
+			best = p
+		}
+	}
+	if best.NodeID == "" {
+		return "", false
+	}
+	d.reserve(best.NodeID) // keep workflow jobs away while it switches
+	defer d.comfyReserved.Delete(best.NodeID)
+	d.app.TUI.AddLog("[COMFY]", fmt.Sprintf("文字請求沒有空閒機器，回收閒置的 ComfyUI 機器 %s..", best.NodeID[:8]))
+	code, data, err := d.bridgePost(ctx, best.NodeID, best.ComfyBridgePort, "/comfy/release", nil, timeout)
+	if err != nil || code != http.StatusOK {
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		} else {
+			msg = fmt.Sprintf("HTTP %d %s", code, extractErrMessage(data))
+		}
+		d.app.TUI.AddLog("[WARN]", fmt.Sprintf("回收 %s.. 失敗，文字改由現有 vLLM 機器處理: %s", best.NodeID[:8], msg))
+		return "", false
+	}
+	return best.NodeID, false
 }
 
 // dispatchComfy finds a machine and runs the job.

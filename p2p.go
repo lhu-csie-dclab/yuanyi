@@ -108,6 +108,9 @@ type GPUInfo struct {
 	ComfyCapable    bool   `json:"comfy_capable,omitempty"`
 	ComfyWarm       bool   `json:"comfy_warm,omitempty"`
 	ComfyActive     int    `json:"comfy_active,omitempty"`
+	// ComfyIdleSec is how long a comfy machine has had no job; a text request may reclaim it
+	// once this reaches comfy.reclaim_idle_sec.
+	ComfyIdleSec int `json:"comfy_idle_sec,omitempty"`
 	ComfyBridgePort int    `json:"comfy_bridge_port,omitempty"`
 
 	KVCacheUsage   float64 `json:"kv_cache_usage"`
@@ -1079,6 +1082,7 @@ func (n *NetworkNode) gossipPublisher(ctx context.Context, topic *pubsub.Topic) 
 				ComfyCapable:    n.app.Comfy.Capable(),
 				ComfyWarm:       n.app.Comfy.Warm(),
 				ComfyActive:     n.app.Comfy.ActiveJobs(),
+				ComfyIdleSec:    int(n.app.Comfy.IdleFor().Seconds()),
 				ComfyBridgePort: comfyBridgePort(n.app),
 
 				KVCacheUsage:   vm.KVCacheUsage,

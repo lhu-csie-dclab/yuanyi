@@ -192,7 +192,19 @@ type ComfyConfig struct {
 	// IdleRevertSec returns an idle comfy machine to vLLM after this long. 0 (default) keeps it
 	// ready indefinitely.
 	IdleRevertSec int `json:"idle_revert_sec"`
+
+	// ReclaimForText lets a text request take back an idle ComfyUI machine when NO vLLM machine
+	// is idle. nil means true. A machine is only reclaimed after ReclaimIdleSec without a job
+	// (so one that just finished work, and is warm, is not flipped straight back), never while
+	// a job runs, and the request waits at most ReclaimTimeoutSec for the switch before it falls
+	// back to the busy vLLM machines.
+	ReclaimForText    *bool `json:"reclaim_for_text,omitempty"`
+	ReclaimIdleSec    int   `json:"reclaim_idle_sec"`
+	ReclaimTimeoutSec int   `json:"reclaim_timeout_sec"`
 }
+
+// reclaimEnabled reports whether text requests may reclaim idle ComfyUI machines (default on).
+func (c ComfyConfig) reclaimEnabled() bool { return c.ReclaimForText == nil || *c.ReclaimForText }
 
 // ClientConfig is the top-level configuration structure.
 type ClientConfig struct {
@@ -256,7 +268,10 @@ const defaultClientConfigStr = `{
     "startup_timeout_sec": 120,
     "queue_wait_sec": 60,
     "sleep_level": 1,
-    "idle_revert_sec": 0
+    "idle_revert_sec": 0,
+    "reclaim_for_text": true,
+    "reclaim_idle_sec": 30,
+    "reclaim_timeout_sec": 30
   },
   "server_mode": {
     "enabled": false,
@@ -396,6 +411,12 @@ func applyComfyDefaults(cfg *ClientConfig) {
 	}
 	if c.IdleRevertSec < 0 {
 		c.IdleRevertSec = 0
+	}
+	if c.ReclaimIdleSec <= 0 {
+		c.ReclaimIdleSec = 30
+	}
+	if c.ReclaimTimeoutSec <= 0 {
+		c.ReclaimTimeoutSec = 30
 	}
 	// "At most half": the ratio can be lowered but never raised past 0.5.
 	if c.MaxRatio <= 0 || c.MaxRatio > 0.5 {

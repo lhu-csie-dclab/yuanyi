@@ -485,6 +485,7 @@ func (n *testNode) info() GPUInfo {
 	return GPUInfo{
 		NodeID: n.host.ID().String(), Summary: "test gpu", Status: "idle",
 		Engine: m.Engine(), ComfyCapable: m.Capable(), ComfyWarm: m.Warm(), ComfyActive: m.ActiveJobs(),
+		ComfyIdleSec:    int(m.IdleFor().Seconds()),
 		ComfyBridgePort: comfyBridgePort(n.app), VLLMPort: n.app.Config.VLLM.Port,
 	}
 }
@@ -1157,4 +1158,210 @@ func TestDispatcherEnforcesTheCapFromItsOwnView(t *testing.T) {
 	if s, _ := c.vllm.counts(); s != 0 {
 		t.Fatal("the dispatcher asked c to switch although the swarm is already at its cap")
 	}
+}
+
+// ---- text reclaims an idle ComfyUI machine ------------------------------------------------
+
+// makeComfy puts n in the comfy role as if it had been idle for the given time.
+func (n *testNode) makeComfy(idle time.Duration) {
+	m := n.app.Comfy
+	m.setRole(EngineComfy)
+	m.ready.Store(true)
+	m.warm.Store(true)
+	m.comfySince.Store(time.Now().Add(-idle).UnixNano())
+	m.lastJob.Store(0) // forget any earlier job: the machine has been idle for exactly `idle`
+}
+
+func TestReclaimDefaults(t *testing.T) {
+	cfg := &ClientConfig{WebPort: 50007, ProxyPort: 50006}
+	cfg.VLLM = VLLMConfig{Port: 8100, MooncakeBootstrapPort: 8998}
+	applyComfyDefaults(cfg)
+	if !cfg.Comfy.reclaimEnabled() || cfg.Comfy.ReclaimIdleSec != 30 || cfg.Comfy.ReclaimTimeoutSec != 30 {
+		t.Fatalf("defaults = %+v", cfg.Comfy)
+	}
+	off := false
+	cfg.Comfy.ReclaimForText = &off
+	applyComfyDefaults(cfg)
+	if cfg.Comfy.reclaimEnabled() {
+		t.Fatal("explicit false must be honoured")
+	}
+}
+
+func TestReleaseForTextRules(t *testing.T) {
+	x := newTestNode(t, true, 300*time.Millisecond, nil)
+	m := x.app.Comfy
+	min := 30 * time.Second
+
+	if err := m.ReleaseForText(min); err != nil {
+		t.Fatalf("already vLLM must be a no-op success: %v", err)
+	}
+	if _, w := x.vllm.counts(); w != 0 {
+		t.Fatal("no wake for a machine that already serves text")
+	}
+
+	x.makeComfy(5 * time.Second) // used 5s ago: still warm for the next workflow user
+	if err := m.ReleaseForText(min); !errors.Is(err, ErrComfyBusy) {
+		t.Fatalf("recently used machine: %v, want ErrComfyBusy", err)
+	}
+	requireEngine(t, x, EngineComfy)
+
+	x.makeComfy(time.Hour)
+	errc := make(chan error, 1)
+	go func() { _, err := m.Run(context.Background(), ComfyJob{Prompt: "x"}); errc <- err }()
+	for m.ActiveJobs() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := m.ReleaseForText(0); !errors.Is(err, ErrComfyBusy) {
+		t.Fatalf("running job: %v, want ErrComfyBusy (never interrupt a job)", err)
+	}
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+	requireEngine(t, x, EngineComfy)
+
+	x.makeComfy(time.Hour)
+	if err := m.ReleaseForText(min); err != nil {
+		t.Fatal(err)
+	}
+	requireEngine(t, x, EngineVLLM)
+	if _, w := x.vllm.counts(); w != 1 || m.Warm() {
+		t.Fatalf("wakes=%d warm=%v", w, m.Warm())
+	}
+	if !m.EnterText() {
+		t.Fatal("serves text after release")
+	}
+	m.ExitText()
+}
+
+func TestReleaseForTextReportsWakeFailure(t *testing.T) {
+	x := newTestNode(t, true, 0, nil)
+	x.makeComfy(time.Hour)
+	x.vllm.wakeFail = 1000 // never wakes within this test
+	err := x.app.Comfy.ReleaseForText(time.Second)
+	if !errors.Is(err, ErrComfyNotReady) {
+		t.Fatalf("err = %v: a failed wake must be reported so the caller falls back", err)
+	}
+	requireEngine(t, x, EngineToVLLM)
+}
+
+func TestTextReclaimsIdleComfyMachineWhenAllVLLMBusy(t *testing.T) {
+	a := newTestNode(t, false, 0, nil)
+	v := newTestNode(t, true, 0, nil)
+	c := newTestNode(t, true, 0, nil)
+	c.makeComfy(time.Hour)
+	mesh(t, a, v, c)
+	a.see(t, v, func(g *GPUInfo) { g.ActiveRequests = 3 }) // the only vLLM machine is busy
+
+	r := a.call(t, textBody)
+	if r.Code != 200 {
+		t.Fatalf("resp = %+v", r)
+	}
+	if c.texts.Load() != 1 || v.texts.Load() != 0 {
+		t.Fatalf("c served %d, v served %d: the reclaimed idle machine must take the request", c.texts.Load(), v.texts.Load())
+	}
+	requireEngine(t, c, EngineVLLM)
+	if _, w := c.vllm.counts(); w != 1 {
+		t.Fatalf("wakes = %d", w)
+	}
+}
+
+func TestIdleVLLMMachineIsPreferredOverReclaiming(t *testing.T) {
+	a := newTestNode(t, false, 0, nil)
+	v := newTestNode(t, true, 0, nil) // idle vLLM machine
+	c := newTestNode(t, true, 0, nil)
+	c.makeComfy(time.Hour)
+	mesh(t, a, v, c)
+
+	if r := a.call(t, textBody); r.Code != 200 {
+		t.Fatalf("resp = %+v", r)
+	}
+	if v.texts.Load() != 1 || c.texts.Load() != 0 {
+		t.Fatalf("v=%d c=%d", v.texts.Load(), c.texts.Load())
+	}
+	requireEngine(t, c, EngineComfy)
+	if _, w := c.vllm.counts(); w != 0 {
+		t.Fatal("a ComfyUI machine was reclaimed although an idle vLLM machine existed")
+	}
+}
+
+func TestRecentlyUsedComfyMachineIsNotReclaimed(t *testing.T) {
+	a := newTestNode(t, false, 0, nil)
+	v := newTestNode(t, true, 0, nil)
+	c := newTestNode(t, true, 0, nil)
+	c.makeComfy(5 * time.Second) // idle only 5s, threshold is 30s
+	mesh(t, a, v, c)
+	a.see(t, v, func(g *GPUInfo) { g.ActiveRequests = 3 })
+
+	r := a.call(t, textBody)
+	if r.Code != 200 || v.texts.Load() != 1 || c.texts.Load() != 0 {
+		t.Fatalf("resp=%+v v=%d c=%d: text must queue on the busy vLLM machine", r, v.texts.Load(), c.texts.Load())
+	}
+	requireEngine(t, c, EngineComfy)
+}
+
+func TestReclaimNeverInterruptsAJobEvenWithStaleGossip(t *testing.T) {
+	a := newTestNode(t, false, 0, nil)
+	v := newTestNode(t, true, 0, nil)
+	c := newTestNode(t, true, 800*time.Millisecond, nil)
+	c.makeComfy(time.Hour)
+	mesh(t, a, v, c) // a believes c is idle for an hour
+	a.see(t, v, func(g *GPUInfo) { g.ActiveRequests = 3 })
+	done := make(chan error, 1)
+	go func() { _, err := c.app.Comfy.Run(context.Background(), ComfyJob{Prompt: "long"}); done <- err }()
+	for c.app.Comfy.ActiveJobs() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	r := a.call(t, textBody) // c answers 503 busy; the text falls back to v
+	if r.Code != 200 || v.texts.Load() != 1 || c.texts.Load() != 0 {
+		t.Fatalf("resp=%+v v=%d c=%d", r, v.texts.Load(), c.texts.Load())
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the workflow job must finish untouched: %v", err)
+	}
+	if _, w := c.vllm.counts(); w != 0 {
+		t.Fatal("c was woken under a running job")
+	}
+}
+
+func TestGatewayReclaimsItself(t *testing.T) {
+	g := newTestNode(t, true, 0, nil)
+	v := newTestNode(t, true, 0, nil)
+	g.makeComfy(time.Hour)
+	g.d.vllmReady.Store(true)
+	mesh(t, g, v)
+	g.see(t, v, func(i *GPUInfo) { i.ActiveRequests = 3 })
+
+	r := g.call(t, textBody)
+	if r.Code != 200 || g.texts.Load() != 1 || v.texts.Load() != 0 {
+		t.Fatalf("resp=%+v g=%d v=%d", r, g.texts.Load(), v.texts.Load())
+	}
+	requireEngine(t, g, EngineVLLM)
+}
+
+func TestReclaimCanBeDisabled(t *testing.T) {
+	off := false
+	a := newTestNode(t, false, 0, func(c *ClientConfig) { c.Comfy.ReclaimForText = &off })
+	v := newTestNode(t, true, 0, nil)
+	c := newTestNode(t, true, 0, nil)
+	c.makeComfy(time.Hour)
+	mesh(t, a, v, c)
+	a.see(t, v, func(g *GPUInfo) { g.ActiveRequests = 3 })
+	r := a.call(t, textBody)
+	if r.Code != 200 || v.texts.Load() != 1 || c.texts.Load() != 0 {
+		t.Fatalf("resp=%+v v=%d c=%d", r, v.texts.Load(), c.texts.Load())
+	}
+	requireEngine(t, c, EngineComfy)
+}
+
+func TestOnlyOneReclaimInFlightPerGateway(t *testing.T) {
+	a := newTestNode(t, false, 0, nil)
+	c := newTestNode(t, true, 0, nil)
+	c.makeComfy(time.Hour)
+	mesh(t, a, c)
+	a.d.reclaiming.Store(true) // another request on this gateway is already switching one
+	if id, local := a.d.reclaimForText(context.Background(), a.app.TUI.GetPeers()); id != "" || local {
+		t.Fatalf("a burst of text must not flip a second machine (got %q %v)", id, local)
+	}
+	requireEngine(t, c, EngineComfy)
 }

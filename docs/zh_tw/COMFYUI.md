@@ -45,6 +45,7 @@ curl http://127.0.0.1:50006/v1/chat/completions -H 'Content-Type: application/js
 - **只切空閒的機器**：這台機器沒有任何文字請求在跑或排隊，且切換期間不會再放新的文字請求進來（文字請求進入 vLLM 前要先通過閘門，閘門與切換互斥）。
 - **做完就保持**：工作流跑完不卸載、不切回，模型留在顯存，同一台的下一位用戶直接使用。
 - 可選 `idle_revert_sec`（預設 0＝永不）：ComfyUI 機器閒置超過這麼久自動切回 vLLM。
+- 文字請求也可以在特定條件下把閒置的 ComfyUI 機器切回來，見下節「文字回收閒置 ComfyUI 機器」。
 
 ## 調度：兩邊都找「空閒」的機器
 
@@ -63,6 +64,19 @@ curl http://127.0.0.1:50006/v1/chat/completions -H 'Content-Type: application/js
 - 不會送到 ComfyUI 角色（含切換中）的機器；這種機器上的閘道收到文字請求，改轉給別台 vLLM 機器。
 - 分流時優先選沒有在處理文字的機器。
 - 經隧道送來的文字若剛好落在已切成 ComfyUI 的機器，該機器回 503，對方自動換下一台。
+
+### 文字回收閒置 ComfyUI 機器
+
+文字請求進來時，若**沒有任何一台機器是空閒的**（本機 vLLM 不可用或忙碌，且每台提供文字的 peer 都有請求在處理），閘道會嘗試把**一台閒置的 ComfyUI 機器切回 vLLM** 來接這個請求。規則和「為工作流切換 vLLM 機器」對稱：
+
+- 只在**沒有空閒 vLLM 機器**時才回收；只要有一台空閒的 vLLM 機器就直接用它，不動 ComfyUI 機器。
+- **絕不打斷正在跑的工作流**：該機器有工作在跑時一律拒絕。
+- 只回收**閒置超過 `reclaim_idle_sec`（預設 30 秒）**的機器。剛跑完工作、還在暖機的機器不會馬上被切回，以免兩邊來回切換。
+- 優先用本機（若本機就是閒置的 ComfyUI 機器），否則挑閒置最久的 peer。
+- 每個閘道**同一時間只回收一台**，一陣文字請求不會把整個 ComfyUI 側切光。
+- 切換最多等 `reclaim_timeout_sec`（預設 30 秒）；失敗、逾時或被拒絕時，請求照原本的方式交給現有（忙碌的）vLLM 機器排隊，不會失敗。
+- 切回之後，該機器的角色就是 vLLM；之後有工作流要跑，會依「台數上限」規則重新決定要不要再切。
+- 設 `reclaim_for_text: false` 可關閉。
 
 **P/D 分離**：Hub 重新計算 Prefill/Decode 名單時略過非 vLLM 角色的節點，切回後自動重新加入。
 
@@ -87,6 +101,9 @@ curl http://127.0.0.1:50006/v1/chat/completions -H 'Content-Type: application/js
 | `queue_wait_sec` | `60` | 沒有空閒機器時排隊上限，逾時回 503 |
 | `sleep_level` | `1` | vLLM 休眠等級：1＝權重留在 CPU RAM（喚醒快，需有足夠 RAM）；2＝丟棄權重（喚醒要重新載入） |
 | `idle_revert_sec` | `0` | ComfyUI 機器閒置多久自動切回 vLLM，0＝不切回 |
+| `reclaim_for_text` | `true` | 文字請求沒有空閒機器時，是否可回收閒置的 ComfyUI 機器 |
+| `reclaim_idle_sec` | `30` | ComfyUI 機器至少閒置這麼久才可被文字回收 |
+| `reclaim_timeout_sec` | `30` | 回收（切回 vLLM）最多等多久，逾時改走現有 vLLM 機器 |
 
 ## 工作流模板
 
@@ -125,6 +142,7 @@ curl http://127.0.0.1:50006/v1/chat/completions -H 'Content-Type: application/js
   - 派發端與被選中機器各自檢查上限（雙重保護）；同時切換時依規則讓出
   - 切換失敗（vLLM 休眠失敗、ComfyUI 起不來）自動回滾並喚醒 vLLM；喚醒失敗時機器如實標示 `to_vllm` 並重試，不假裝可服務文字
   - 暖機機器優先於再切一台、忙碌就排隊等待而不是插隊、逾時回 503
+  - 文字回收：沒有空閒機器才回收、有空閒 vLLM 機器就不動 ComfyUI、閒置未達門檻不回收、有工作在跑不回收（即使閘道的 gossip 資訊過期也一樣）、閘道自己也可被回收、一次只回收一台、可用設定關閉、回收失敗時文字照常交給忙碌的 vLLM 機器
   - 隧道白名單：橋接埠放行，ComfyUI 原始埠被擋
   - 設定預設值、出貨 `config.json` 可解析且預設關閉
 - **尚未在真實 GPU 上驗證**：vLLM 真的休眠/喚醒的耗時與顯存釋放量、`sleep_level` 1 與 2 的差異、ComfyUI 真實啟動時間、預設模板耗時，以及 vLLM 休眠與 `MooncakeConnector`（P/D KV 傳輸）同時啟用是否相容。上線前請先在一台機器實測，再開到整個叢集。

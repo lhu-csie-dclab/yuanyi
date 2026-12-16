@@ -280,6 +280,27 @@ func (m *ComfyManager) setRole(r string) {
 	m.mu.Lock()
 	m.role = r
 	m.mu.Unlock()
+	if r == EngineComfy {
+		// A machine that has only just become ComfyUI counts as "just used": it is not
+		// reclaimed for text until it has been idle for a while.
+		m.comfySince.Store(time.Now().UnixNano())
+	}
+}
+
+// IdleFor is how long this machine has been in the comfy role without a job (0 in any other
+// role, or while a job runs).
+func (m *ComfyManager) IdleFor() time.Duration {
+	if m == nil || m.Engine() != EngineComfy || m.active.Load() > 0 {
+		return 0
+	}
+	last := m.comfySince.Load()
+	if j := m.lastJob.Load(); j > last {
+		last = j
+	}
+	if last == 0 {
+		return 0
+	}
+	return time.Since(time.Unix(0, last))
 }
 
 // convertToComfy moves this machine vllm -> comfy. The caller holds the job slot, so at most
@@ -378,6 +399,18 @@ func (m *ComfyManager) restoreVLLM() {
 	}()
 }
 
+// switchBack releases ComfyUI and wakes vLLM. The caller holds the job slot and has already
+// checked the machine is in the comfy role with no job running.
+func (m *ComfyManager) switchBack() {
+	m.mu.Lock()
+	m.role = EngineToVLLM
+	m.mu.Unlock()
+	m.stopComfy()
+	m.ready.Store(false)
+	m.warm.Store(false)
+	m.restoreVLLM()
+}
+
 // ConvertToVLLM returns an idle comfy machine to the vLLM role. It refuses while a job runs.
 func (m *ComfyManager) ConvertToVLLM() error {
 	if m == nil {
@@ -389,17 +422,43 @@ func (m *ComfyManager) ConvertToVLLM() error {
 		return ErrComfyBusy
 	}
 	defer func() { <-m.slot }()
-	m.mu.Lock()
-	if m.role != EngineComfy {
-		m.mu.Unlock()
+	if m.Engine() != EngineComfy {
 		return nil
 	}
-	m.role = EngineToVLLM
-	m.mu.Unlock()
-	m.stopComfy()
-	m.ready.Store(false)
-	m.warm.Store(false)
-	m.restoreVLLM()
+	m.switchBack()
+	return nil
+}
+
+// ReleaseForText is how a text request reclaims this machine. It succeeds only when the machine
+// is in the comfy role, has no job, and has been idle for at least minIdle -- a machine that
+// just finished work is left warm for the next workflow user. It returns only once vLLM is
+// serving again; if vLLM could not be woken it says so (and keeps retrying in the background),
+// so the caller can fall back to another machine instead of waiting on a dead one.
+func (m *ComfyManager) ReleaseForText(minIdle time.Duration) error {
+	if m == nil {
+		return ErrComfyNotReady
+	}
+	select {
+	case m.slot <- struct{}{}:
+	default:
+		return ErrComfyBusy // a job or a switch is in progress
+	}
+	defer func() { <-m.slot }()
+	switch m.Engine() {
+	case EngineVLLM:
+		return nil // already serving text
+	case EngineComfy:
+	default:
+		return ErrComfyBusy // mid-switch
+	}
+	if m.active.Load() > 0 || m.IdleFor() < minIdle {
+		return ErrComfyBusy
+	}
+	m.log("[ENGINE]", "文字請求需要空閒機器：ComfyUI → vLLM")
+	m.switchBack()
+	if m.Engine() != EngineVLLM {
+		return fmt.Errorf("%w: vLLM 尚未恢復", ErrComfyNotReady)
+	}
 	return nil
 }
 

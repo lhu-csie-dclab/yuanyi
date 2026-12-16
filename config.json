@@ -83,6 +83,7 @@
   // 以「機器台數」切分：叢集有 N 台 GPU 機器時，ComfyUI 最多 floor(N*max_ratio) 台，其餘維持 vLLM。
   // 一台機器同一時間只跑一種引擎，只在「空閒」時才切換，做完保持原角色不卸載。
   // model 欄位等於 model_name 的請求會被當成 ComfyUI 工作流，其餘走 vLLM。
+  // 文字請求在「沒有任何空閒 vLLM 機器」時，可把閒置超過 reclaim_idle_sec 的 ComfyUI 機器切回 vLLM。
   // 啟用後 vLLM 會加上 --enable-sleep-mode 與 VLLM_SERVER_DEV_MODE=1（僅 Linux）。
   "comfy": {
     "enabled": false,
@@ -99,6 +100,9 @@
     "startup_timeout_sec": 120,
     "queue_wait_sec": 60,
     "sleep_level": 1,
-    "idle_revert_sec": 0
+    "idle_revert_sec": 0,
+    "reclaim_for_text": true,
+    "reclaim_idle_sec": 30,
+    "reclaim_timeout_sec": 30
   }
 }
