@@ -50,8 +50,9 @@ type LocalDispatcher struct {
 	vllmReady   atomic.Bool             // 本機 vLLM 是否已就緒 (通過 /health 確認)
 	localBusy   atomic.Bool             // 本機是否正在處理另一筆請求；用來讓併發請求分流至 P2P 而非全部排本機隊
 
-	comfyReserved sync.Map    // peerID -> time.Time：剛派出 ComfyUI 工作的節點，等 gossip 追上前先視為忙碌
-	reclaiming    atomic.Bool // 本閘道正在回收一台 ComfyUI 機器給文字用；同時只允許一個
+	comfyReserved sync.Map      // peerID -> time.Time：剛派出 ComfyUI 工作的節點，等 gossip 追上前先視為忙碌
+	reclaiming    atomic.Bool   // 本閘道正在回收一台 ComfyUI 機器給文字用；同時只允許一個
+	progressEvery time.Duration // 測試用：覆寫工作流進度回報間隔
 }
 
 // localTextUsable is true when this machine can answer text itself: vLLM is up AND the GPU is

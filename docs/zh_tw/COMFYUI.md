@@ -20,7 +20,30 @@ curl http://127.0.0.1:50006/v1/chat/completions -H 'Content-Type: application/js
 
 `comfyui10s` 是**假模型名稱**，只用來分辨走哪條路，不對應任何權重檔。名稱裡的 10s 只是標籤，實際耗時取決於你的 GPU 與工作流。
 
-回應是標準 chat completion：`message.content` 是 `![檔名](data:image/png;base64,...)`，完整圖片另放在頂層 `comfyui.images[]`（`b64_json`），並附 `comfyui.node_id`（哪台機器跑的）、`comfyui.seconds`、`comfyui.switched`（這次是否先切換了機器）。`stream:true` 也支援，但工作流完成後才一次送出（內容一塊、結束一塊、`[DONE]`），僅供只吃 SSE 的客戶端使用。`/v1/completions` 也可用。可另帶 `seed`、`negative_prompt`。
+回應是標準 chat completion：`message.content` 是 `![檔名](data:image/png;base64,...)`，完整圖片另放在頂層 `comfyui.images[]`（`b64_json`），並附 `comfyui.node_id`（哪台機器跑的）、`comfyui.seconds`、`comfyui.switched`（這次是否先切換了機器）。`stream:true` 會立刻開始串流並回報啟動／運行進度（見「串流進度回報」）。`/v1/completions` 也可用。可另帶 `seed`、`negative_prompt`。
+
+## 串流進度回報
+
+切換到 ComfyUI 需要時間。請求帶 `"stream": true` 時，閘道會**立刻開始串流**，在圖片產出前持續回報目前狀態，避免使用者以為當掉，也避免連線因長時間沒資料被判逾時：
+
+```
+已收到請求，正在尋找可用的機器（chat 的 delta.content / completions 的 text）
+啟動中 1/3：暫停 vLLM、釋放 GPU（已 1 秒）
+啟動中 2/3：啟動 ComfyUI（已 3 秒）
+仍在進行：啟動中 2/3：啟動 ComfyUI（已 8 秒）
+啟動中 3/3：確認叢集 ComfyUI 台數（已 40 秒）
+ComfyUI 已啟動完畢，工作流運行中（已 44 秒）
+完成（生成耗時 12.3 秒）
+<圖片>
+```
+
+（秒數僅為示意，未在真實 GPU 上量測。）
+
+- 狀態改變時回報一次；沒改變時每 `progress_interval_sec`（預設 5 秒）回報一次「仍在進行」。很短的階段可能在兩次查詢之間結束而不顯示。
+- 沒有空閒機器時顯示「排隊中」。工作跑在遠端節點時，閘道透過 `/comfy/status`（含 `job_id`、`stage`）查詢。對方是舊版本時只會顯示「處理中」。
+- **串流回應的 HTTP 狀態一律是 200**（送出進度時狀態碼已經定了）。失敗會寫在串流內容中，最後一個 chunk 帶 `error` 欄位。
+- 不帶 `stream` 的請求維持原本行為：單一 JSON 回應、失敗回 502/503，**沒有進度**。要避免客戶端逾時請使用串流。
+- 進度文字是回覆內容的一部分，會留在聊天紀錄裡。目前不回報 ComfyUI 的取樣百分比。
 
 ## 核心規則：以「機器台數」切分
 
@@ -104,6 +127,7 @@ curl http://127.0.0.1:50006/v1/chat/completions -H 'Content-Type: application/js
 | `reclaim_for_text` | `true` | 文字請求沒有空閒機器時，是否可回收閒置的 ComfyUI 機器 |
 | `reclaim_idle_sec` | `30` | ComfyUI 機器至少閒置這麼久才可被文字回收 |
 | `reclaim_timeout_sec` | `30` | 回收（切回 vLLM）最多等多久，逾時改走現有 vLLM 機器 |
+| `progress_interval_sec` | `5` | 串流工作流請求最長多久沒有訊息就回報一次進度 |
 
 ## 工作流模板
 

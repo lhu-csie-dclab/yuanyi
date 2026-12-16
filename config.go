@@ -201,6 +201,8 @@ type ComfyConfig struct {
 	ReclaimForText    *bool `json:"reclaim_for_text,omitempty"`
 	ReclaimIdleSec    int   `json:"reclaim_idle_sec"`
 	ReclaimTimeoutSec int   `json:"reclaim_timeout_sec"`
+	// ProgressIntervalSec is the longest a streaming workflow request stays silent.
+	ProgressIntervalSec int `json:"progress_interval_sec"`
 }
 
 // reclaimEnabled reports whether text requests may reclaim idle ComfyUI machines (default on).
@@ -271,7 +273,8 @@ const defaultClientConfigStr = `{
     "idle_revert_sec": 0,
     "reclaim_for_text": true,
     "reclaim_idle_sec": 30,
-    "reclaim_timeout_sec": 30
+    "reclaim_timeout_sec": 30,
+    "progress_interval_sec": 5
   },
   "server_mode": {
     "enabled": false,
@@ -417,6 +420,9 @@ func applyComfyDefaults(cfg *ClientConfig) {
 	}
 	if c.ReclaimTimeoutSec <= 0 {
 		c.ReclaimTimeoutSec = 30
+	}
+	if c.ProgressIntervalSec <= 0 {
+		c.ProgressIntervalSec = 5
 	}
 	// "At most half": the ratio can be lowered but never raised past 0.5.
 	if c.MaxRatio <= 0 || c.MaxRatio > 0.5 {

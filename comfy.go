@@ -42,6 +42,7 @@ import (
 
 // ComfyJob is the request body of POST /comfy/run on the bridge.
 type ComfyJob struct {
+	ID       string `json:"job_id,omitempty"` // lets the gateway match /comfy/status to its job
 	Prompt   string `json:"prompt"`
 	Negative string `json:"negative,omitempty"`
 	Seed     *int64 `json:"seed,omitempty"`
@@ -88,6 +89,8 @@ type ComfyManager struct {
 	// slot admits one job OR one switch at a time. Refusing instead of queueing lets the
 	// dispatcher send the job to another machine.
 	slot chan struct{}
+
+	stage comfyStage // what the job in the slot is doing, for progress reporting
 
 	settle     time.Duration // wait for gossip before verifying the cap (3s gossip interval)
 	retryEvery time.Duration // how often to retry waking vLLM after a failure
@@ -233,6 +236,8 @@ func (m *ComfyManager) Run(ctx context.Context, job ComfyJob) (*ComfyResult, err
 		return nil, ErrComfyBusy
 	}
 	defer func() { <-m.slot }()
+	m.stage.begin(job.ID)
+	defer m.stage.begin("")
 
 	switched := false
 	switch m.Engine() {
@@ -243,6 +248,7 @@ func (m *ComfyManager) Run(ctx context.Context, job ComfyJob) (*ComfyResult, err
 		switched = true
 	case EngineComfy:
 		if !m.ready.Load() { // ComfyUI died while we held the role: bring it back
+			m.stage.set(StageStartingComfy)
 			if err := m.startComfy(); err != nil {
 				return nil, err
 			}
@@ -254,6 +260,7 @@ func (m *ComfyManager) Run(ctx context.Context, job ComfyJob) (*ComfyResult, err
 		return nil, ErrComfyBusy // mid-switch
 	}
 
+	m.stage.set(StageRunning)
 	m.active.Add(1)
 	defer func() {
 		m.active.Add(-1)
@@ -427,7 +434,9 @@ func (m *ComfyManager) bridgeMux() *http.ServeMux {
 	})
 	mux.HandleFunc("/comfy/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"engine": m.Engine(), "warm": m.Warm(), "active": m.ActiveJobs()})
+		jobID, stage, sec := m.stage.get()
+		json.NewEncoder(w).Encode(map[string]any{"engine": m.Engine(), "warm": m.Warm(), "active": m.ActiveJobs(),
+			"job_id": jobID, "stage": stage, "stage_sec": sec})
 	})
 	return mux
 }
@@ -726,7 +735,7 @@ func (d *LocalDispatcher) reclaimForText(ctx context.Context, peers map[string]G
 // that is serving text). When nothing qualifies the job WAITS, up to queue_wait_sec, rather
 // than switching a busy machine. A machine that answers "busy" is skipped for a moment and the
 // next best is tried, so racing dispatchers cannot double-book a GPU.
-func (d *LocalDispatcher) dispatchComfy(ctx context.Context, job ComfyJob) (*ComfyResult, error) {
+func (d *LocalDispatcher) dispatchComfy(ctx context.Context, job ComfyJob, t *comfyTracker) (*ComfyResult, error) {
 	m := d.app.Comfy
 	cfg := d.app.Config.Comfy
 	jobTimeout := time.Duration(cfg.TimeoutSec) * time.Second
@@ -752,12 +761,14 @@ func (d *LocalDispatcher) dispatchComfy(ctx context.Context, job ComfyJob) (*Com
 			var res *ComfyResult
 			var err error
 			if c.Local {
+				t.assign(d.host.ID().String(), true, 0)
 				res, err = m.Run(ctx, job)
 				if res != nil {
 					res.NodeID = d.host.ID().String()
 				}
 			} else {
 				d.reserve(c.PeerID)
+				t.assign(c.PeerID, false, c.BridgePort)
 				d.app.TUI.AddLog("[COMFY]", fmt.Sprintf("工作流派發到 %s.. (tier %d, 角色 %s)", c.PeerID[:8], c.tier(allowSwitch), c.Engine))
 				res, err = d.runOnPeer(ctx, c, job, remoteTimeout)
 				// The mark only bridges the gossip gap while the job is starting or running.
@@ -768,6 +779,7 @@ func (d *LocalDispatcher) dispatchComfy(ctx context.Context, job ComfyJob) (*Com
 			if err == nil {
 				return res, nil
 			}
+			t.queued()
 			if retryElsewhere(err) {
 				skip[c.PeerID] = time.Now()
 				continue
@@ -853,14 +865,67 @@ func (d *LocalDispatcher) handleComfyRequest(w http.ResponseWriter, r *http.Requ
 		job.Negative = s
 	}
 
-	res, err := d.dispatchComfy(r.Context(), job)
+	job.ID = fmt.Sprintf("job-%d", time.Now().UnixNano())
+	model, _ := req["model"].(string)
+	now := time.Now().Unix()
+	isChat := strings.Contains(r.URL.Path, "chat")
+	stream, _ := req["stream"].(bool)
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	// A streaming response starts before the job does, so its HTTP status is always 200 and a
+	// failure is reported inside the stream.
+	id := "comfy-" + job.ID
+	object := "chat.completion.chunk"
+	if !isChat {
+		object = "text_completion"
+	}
+	send := func(v any) {
+		b, _ := json.Marshal(v)
+		fmt.Fprintf(w, "data: %s\n\n", b)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
+	chunk := func(text string, finish any) map[string]any {
+		choice := map[string]any{"index": 0, "finish_reason": finish}
+		if isChat {
+			delta := map[string]any{}
+			if text != "" {
+				delta = map[string]any{"role": "assistant", "content": text}
+			}
+			choice["delta"] = delta
+		} else {
+			choice["text"] = text
+		}
+		return map[string]any{"id": id, "object": object, "created": now, "model": model, "choices": []any{choice}}
+	}
+
+	var res *ComfyResult
+	var err error
+	if stream {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Accel-Buffering", "no") // stop reverse proxies holding the progress back
+		w.WriteHeader(http.StatusOK)
+		res, err = d.waitWithProgress(r.Context(), job, func(line string) { send(chunk(line+"\n", nil)) })
+	} else {
+		res, err = d.dispatchComfy(r.Context(), job, nil)
+	}
 	if err != nil {
 		d.app.TUI.UpdateStats(func(st *Stats) { st.requests++; st.errorCount++ })
+		msg := "ComfyUI 工作流失敗: " + err.Error()
+		if stream {
+			last := chunk("\n"+msg+"\n", "stop")
+			last["error"] = map[string]any{"message": msg}
+			send(last)
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
 		code := http.StatusBadGateway
 		if strings.Contains(err.Error(), "沒有可用") {
 			code = http.StatusServiceUnavailable
 		}
-		writeJSONError(w, "ComfyUI 工作流失敗: "+err.Error(), code)
+		writeJSONError(w, msg, code)
 		return
 	}
 	d.app.TUI.UpdateStats(func(st *Stats) { st.requests++; st.successCount++ })
@@ -872,35 +937,18 @@ func (d *LocalDispatcher) handleComfyRequest(w http.ResponseWriter, r *http.Requ
 		}
 		fmt.Fprintf(&md, "![%s](data:%s;base64,%s)", im.Filename, im.MIME, im.B64)
 	}
-	model, _ := req["model"].(string)
-	now := time.Now().Unix()
-	id := "comfy-" + res.PromptID
-	isChat := strings.Contains(r.URL.Path, "chat")
-	stream, _ := req["stream"].(bool)
-
-	w.Header().Set("Access-Control-Allow-Origin", "*")
 	extra := map[string]any{"prompt_id": res.PromptID, "seconds": res.Seconds, "node_id": res.NodeID, "switched": res.Switched, "images": res.Images}
 
-	if stream && isChat {
-		// The job already finished, so "streaming" is one content chunk, a stop chunk and
-		// [DONE]; it only exists so SSE-only clients (chat UIs) can talk to this model.
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		send := func(v any) {
-			b, _ := json.Marshal(v)
-			fmt.Fprintf(w, "data: %s\n\n", b)
-			if f, ok := w.(http.Flusher); ok {
-				f.Flush()
-			}
-		}
-		send(map[string]any{"id": id, "object": "chat.completion.chunk", "created": now, "model": model,
-			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "content": md.String()}, "finish_reason": nil}}})
-		send(map[string]any{"id": id, "object": "chat.completion.chunk", "created": now, "model": model,
-			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}}, "comfyui": extra})
+	if stream {
+		send(chunk(fmt.Sprintf("完成（生成耗時 %.1f 秒）\n\n", res.Seconds)+md.String(), nil))
+		last := chunk("", "stop")
+		last["comfyui"] = extra
+		send(last)
 		fmt.Fprint(w, "data: [DONE]\n\n")
 		return
 	}
 
+	id = "comfy-" + res.PromptID
 	w.Header().Set("Content-Type", "application/json")
 	var out map[string]any
 	if isChat {

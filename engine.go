@@ -336,10 +336,12 @@ func (m *ComfyManager) convertToComfy(ctx context.Context) error {
 		return cause
 	}
 
+	m.stage.set(StageSleepingVLLM)
 	if err := m.vllm.Sleep(ctx, m.cfg.SleepLevel); err != nil {
 		// Whatever state vLLM is in now, ask it to wake; restoreVLLM retries until it does.
 		return rollback(fmt.Errorf("vLLM 休眠失敗: %w", err))
 	}
+	m.stage.set(StageStartingComfy)
 	if err := m.startComfy(); err != nil {
 		return rollback(fmt.Errorf("啟動 ComfyUI 失敗: %w", err))
 	}
@@ -350,6 +352,7 @@ func (m *ComfyManager) convertToComfy(ctx context.Context) error {
 	// Two machines may have switched within one gossip interval (3s) and so both passed the
 	// check above. Wait for gossip to catch up, then re-count; the machines that lose the
 	// deterministic tie-break go back to vLLM before taking any job.
+	m.stage.set(StageCheckingCap)
 	select {
 	case <-time.After(m.settle):
 	case <-ctx.Done():

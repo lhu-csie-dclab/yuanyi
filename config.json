@@ -103,6 +103,7 @@
     "idle_revert_sec": 0,
     "reclaim_for_text": true,
     "reclaim_idle_sec": 30,
-    "reclaim_timeout_sec": 30
+    "reclaim_timeout_sec": 30,
+    "progress_interval_sec": 5
   }
 }
