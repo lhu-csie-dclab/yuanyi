@@ -108,8 +108,16 @@ func (p *ProxyServer) reloadBackendsFromDB() {
 			continue
 		}
 		var info GPUInfo
-		if err := json.Unmarshal([]byte(p.GPUInfo), &info); err == nil && info.Summary == "No GPU Detected" {
-			continue
+		if err := json.Unmarshal([]byte(p.GPUInfo), &info); err == nil {
+			if info.Summary == "No GPU Detected" {
+				continue
+			}
+			// A machine in (or moving to/from) the ComfyUI role has vLLM asleep, so it cannot be
+			// a Prefill/Decode backend. Re-evaluated on every reload: it rejoins as soon as it
+			// is back in the vLLM role.
+			if !peerServesText(info) {
+				continue
+			}
 		}
 		usable = append(usable, p)
 	}

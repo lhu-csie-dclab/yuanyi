@@ -100,6 +100,16 @@ type GPUInfo struct {
 	// in setupStreams. Zero (peers on a pre-fix build) means "unknown, assume 8100".
 	VLLMPort int `json:"vllm_port,omitempty"`
 
+	// Engine is which engine holds this machine's GPU: "vllm", "comfy", or "to_comfy"/"to_vllm"
+	// while switching. Empty means the node takes no part in engine switching (older builds, or
+	// comfy disabled) and is always a vLLM machine. Dispatchers count machines by this field to
+	// enforce the cap on how many may run ComfyUI, and never send text to a non-vLLM machine.
+	Engine          string `json:"engine,omitempty"`
+	ComfyCapable    bool   `json:"comfy_capable,omitempty"`
+	ComfyWarm       bool   `json:"comfy_warm,omitempty"`
+	ComfyActive     int    `json:"comfy_active,omitempty"`
+	ComfyBridgePort int    `json:"comfy_bridge_port,omitempty"`
+
 	KVCacheUsage   float64 `json:"kv_cache_usage"`
 	ActiveRequests int     `json:"active_requests"`
 	PrefillSpeed   float64 `json:"prefill_speed"`
@@ -442,6 +452,12 @@ func (n *NetworkNode) setupStreams() {
 			uint16(n.app.Config.VLLM.Port):                  true,
 			uint16(n.app.Config.VLLM.MooncakeBootstrapPort): true,
 		}
+		// The comfy bridge accepts one fixed job format and runs only the operator's own
+		// workflow template, so allowing it does not reopen the any-local-service pivot the
+		// allowlist exists to close. It is only listed when ComfyUI is enabled on this node.
+		if n.app.Comfy != nil {
+			allowedPorts[uint16(n.app.Config.Comfy.BridgePort)] = true
+		}
 		if !allowedPorts[targetPort] {
 			// Logged through both channels deliberately: TUI.AddLog is an in-memory
 			// ring buffer (lost on restart, not visible outside the dashboard),
@@ -479,6 +495,21 @@ func (n *NetworkNode) setupStreams() {
 		// calls (allowlisted on MooncakeBootstrapPort above), which are internal cache
 		// plumbing rather than API requests, and vLLM's own /health and /v1/models probes.
 		isInference := targetPort == uint16(n.app.Config.VLLM.Port) && strings.Contains(req.URL.Path, "/completions")
+		// Text arriving over the tunnel must not land on a machine whose GPU now belongs to
+		// ComfyUI (vLLM is asleep there), and while it is in flight the machine must not
+		// switch. EnterText does both; 503 makes the sender try another machine.
+		if isInference {
+			if !n.app.Comfy.EnterText() {
+				errResp := &http.Response{
+					StatusCode: http.StatusServiceUnavailable,
+					Body:       io.NopCloser(strings.NewReader("this machine is running ComfyUI; text is served by other machines")),
+				}
+				errResp.Write(s)
+				return
+			}
+			defer n.app.Comfy.ExitText()
+		}
+
 		if isInference {
 			n.app.TUI.UpdateStats(func(st *Stats) {
 				st.requests++
@@ -486,7 +517,14 @@ func (n *NetworkNode) setupStreams() {
 			})
 		}
 
-		client := &http.Client{Timeout: 60 * time.Second}
+		// A workflow job can legitimately run longer than a chat completion, so the bridge
+		// gets the job timeout plus slack instead of the 60s used for vLLM calls.
+		reqTimeout := 60 * time.Second
+		if n.app.Comfy != nil && targetPort == uint16(n.app.Config.Comfy.BridgePort) {
+			// job time + a possible engine switch (ComfyUI start-up) + the cap check.
+			reqTimeout = time.Duration(n.app.Config.Comfy.TimeoutSec+n.app.Config.Comfy.StartupTimeoutSec+30) * time.Second
+		}
+		client := &http.Client{Timeout: reqTimeout}
 		resp, err := client.Do(req)
 		if err != nil {
 			if isInference {
@@ -1036,6 +1074,12 @@ func (n *NetworkNode) gossipPublisher(ctx context.Context, topic *pubsub.Topic) 
 				BootstrapAddr: fmt.Sprintf("http://%s", generateVIP(n.host.ID().String())),
 				EngineID:      n.host.ID().String(),
 				VLLMPort:      n.app.Config.VLLM.Port,
+
+				Engine:          n.app.Comfy.Engine(),
+				ComfyCapable:    n.app.Comfy.Capable(),
+				ComfyWarm:       n.app.Comfy.Warm(),
+				ComfyActive:     n.app.Comfy.ActiveJobs(),
+				ComfyBridgePort: comfyBridgePort(n.app),
 
 				KVCacheUsage:   vm.KVCacheUsage,
 				ActiveRequests: vm.ActiveRequests,

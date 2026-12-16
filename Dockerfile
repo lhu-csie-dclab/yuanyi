@@ -50,6 +50,9 @@ WORKDIR /app
 
 # Copy static Go client executable from builder
 COPY --from=builder /app/client /app/client
+# Optional ComfyUI support (comfy.enabled): workflow templates.
+# ComfyUI itself is not part of this image; see docs/COMFYUI.md.
+COPY comfy_workflows /app/comfy_workflows
 
 EXPOSE 50007 50006 8100 8998
 

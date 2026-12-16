@@ -196,7 +196,14 @@ func (r *Runner) startVLLMContainer(ctx context.Context) {
 		// 內含 shell metacharacter（如 `; $() 反引號`) 的值就能造成指令注入；改用 argv 傳遞後，
 		// 這些值無論內容為何都只會被當成單一字面字串參數，不會被任何 shell 解析。
 		kvTransferConfig := fmt.Sprintf(`{"kv_connector":"MooncakeConnector","kv_role":"%s"}`, cfg.VLLM.KVRole)
-		execCmd := exec.CommandContext(ctx, "docker", "exec",
+		// comfy.enabled: vLLM must be able to sleep so this machine can hand its GPU to ComfyUI.
+		sleepEnv, sleepArgs := vllmSleepFlags(cfg)
+		var sleepEnvArgs []string
+		for _, e := range sleepEnv {
+			sleepEnvArgs = append(sleepEnvArgs, "-e", e)
+		}
+		execArgs := append([]string{"exec"}, sleepEnvArgs...)
+		execArgs = append(execArgs,
 			"-e", fmt.Sprintf("PLACEMENT_GROUP_BUNDLE_STRATEGY=%s", cfg.VLLM.PlacementGroupBundleStrategy),
 			"-e", "VLLM_USE_V1=1",
 			"-e", fmt.Sprintf("ATTENTION_BACKEND=%s", cfg.VLLM.AttentionBackend),
@@ -217,6 +224,8 @@ func (r *Runner) startVLLMContainer(ctx context.Context) {
 			"--enable-prompt-tokens-details",
 			"--tool-call-parser", "hermes",
 		)
+		execArgs = append(execArgs, sleepArgs...)
+		execCmd := exec.CommandContext(ctx, "docker", execArgs...)
 
 		stdout, err := execCmd.StdoutPipe()
 		if err != nil {
@@ -338,8 +347,12 @@ func (r *Runner) startVLLMDirectly(ctx context.Context) {
 			"--enable-prompt-tokens-details",
 			"--tool-call-parser", "hermes",
 		)
+		// comfy.enabled: vLLM must be able to sleep so this machine can hand its GPU to ComfyUI.
+		directSleepEnv, directSleepArgs := vllmSleepFlags(cfg)
+		r.vllmCmd.Args = append(r.vllmCmd.Args, directSleepArgs...)
 
-		r.vllmCmd.Env = append(os.Environ(),
+		r.vllmCmd.Env = append(os.Environ(), directSleepEnv...)
+		r.vllmCmd.Env = append(r.vllmCmd.Env,
 			fmt.Sprintf("PLACEMENT_GROUP_BUNDLE_STRATEGY=%s", cfg.VLLM.PlacementGroupBundleStrategy),
 			fmt.Sprintf("ATTENTION_BACKEND=%s", cfg.VLLM.AttentionBackend),
 			fmt.Sprintf("MOONCAKE_CONFIG_PATH=%s", mooncakePath),

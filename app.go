@@ -17,6 +17,9 @@ type App struct {
 	P2P    *NetworkNode
 	Runner *Runner
 
+	// Comfy is nil unless config.json's comfy.enabled is true. State/Warm/Run are nil-safe.
+	Comfy *ComfyManager
+
 	// Hub-mode subsystems, present only when config.json's server_mode.enabled is true.
 	// A node running in hub mode still performs its own inference like any other client;
 	// it additionally maintains the shared peers/leaderboard database, relays traffic for
@@ -41,6 +44,7 @@ func NewApp(cfg *ClientConfig) *App {
 	app.Sys = NewSysMonitor(app)
 	app.P2P = NewNetworkNode(app)
 	app.Runner = NewRunner(app)
+	app.Comfy = NewComfyManager(app)
 
 	if cfg.ServerMode.Enabled {
 		db, err := NewDBManager(cfg.ServerMode.DatabasePath)
@@ -88,6 +92,9 @@ func (a *App) Start(ctx context.Context) error {
 	} else {
 		go a.Runner.Start(ctx)
 	}
+	if a.Comfy != nil && !a.Config.ServerMode.RelayOnly {
+		a.Comfy.Start(ctx)
+	}
 	go StartClientWebDashboard(a)
 
 	if a.Config.ServerMode.Enabled && a.DB != nil {
@@ -103,6 +110,7 @@ func (a *App) Start(ctx context.Context) error {
 // hub services.
 func (a *App) Stop() {
 	a.Runner.Stop()
+	a.Comfy.Stop()
 	a.P2P.Stop()
 	if a.Rank != nil {
 		a.Rank.Stop()

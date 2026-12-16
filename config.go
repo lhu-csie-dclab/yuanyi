@@ -150,6 +150,50 @@ type ServerModeConfig struct {
 	SnapshotSeedURLs []string `json:"snapshot_seed_urls,omitempty"`
 }
 
+// ComfyConfig configures the optional ComfyUI workflow engine.
+//
+// The swarm is split by MACHINE: with N GPU machines at most floor(N*MaxRatio) of them (MaxRatio
+// is capped at 0.5) run ComfyUI at a time; every other machine stays a vLLM machine. A machine
+// runs one engine at a time and switches only when idle. Requests whose "model" equals
+// ModelName are workflow jobs; every other model name goes to vLLM as before.
+type ComfyConfig struct {
+	Enabled bool `json:"enabled"`
+	// ModelName is the fake model name that selects the ComfyUI workflow path.
+	ModelName string `json:"model_name"`
+	// MaxRatio is the largest share of the swarm's GPU machines that may run ComfyUI, rounded
+	// down. 0.5 (the maximum) means at most half; N=1 -> 0 machines, 2 -> 1, 5 -> 2.
+	MaxRatio float64 `json:"max_ratio"`
+	// Manage makes the agent start ComfyUI when a machine switches to it, and stop it when the
+	// machine switches back. When false the agent talks to an already-running ComfyUI on Port
+	// and only asks it to drop its models when switching back.
+	Manage bool `json:"manage"`
+	// Dir is the ComfyUI checkout (the folder holding main.py). Required when Manage is true.
+	Dir string `json:"dir,omitempty"`
+	// Python is the interpreter used to launch ComfyUI; empty means "python3".
+	Python string `json:"python,omitempty"`
+	// Port is ComfyUI's own HTTP port, bound to 127.0.0.1 only.
+	Port int `json:"port"`
+	// BridgePort is the loopback port of this agent's comfy bridge. Peers reach it through the
+	// proxy tunnel (it is on the tunnel's port allowlist) to run a whole job in one request.
+	BridgePort int `json:"bridge_port"`
+	// WorkflowPath is an API-format workflow template; see docs/zh_tw/COMFYUI.md.
+	WorkflowPath string `json:"workflow_path"`
+	// Checkpoint fills the {{ckpt}} placeholder in the template.
+	Checkpoint string `json:"checkpoint,omitempty"`
+	// TimeoutSec bounds one job from submit to finished.
+	TimeoutSec int `json:"timeout_sec"`
+	// StartupTimeoutSec bounds how long a machine may take to switch (ComfyUI start-up).
+	StartupTimeoutSec int `json:"startup_timeout_sec"`
+	// QueueWaitSec is how long a job waits for a free machine before giving up (HTTP 503).
+	QueueWaitSec int `json:"queue_wait_sec"`
+	// SleepLevel is vLLM's sleep level when switching: 1 keeps the weights in CPU RAM (fast
+	// wake-up, needs RAM for the model), 2 drops them (reloaded from disk on wake-up).
+	SleepLevel int `json:"sleep_level"`
+	// IdleRevertSec returns an idle comfy machine to vLLM after this long. 0 (default) keeps it
+	// ready indefinitely.
+	IdleRevertSec int `json:"idle_revert_sec"`
+}
+
 // ClientConfig is the top-level configuration structure.
 type ClientConfig struct {
 	Version    string           `json:"version"`
@@ -159,6 +203,7 @@ type ClientConfig struct {
 	Docker     DockerConfig     `json:"docker"`
 	Paths      PathsConfig      `json:"paths"`
 	VLLM       VLLMConfig       `json:"vllm"`
+	Comfy      ComfyConfig      `json:"comfy"`
 	ServerMode ServerModeConfig `json:"server_mode"`
 }
 
@@ -195,6 +240,23 @@ const defaultClientConfigStr = `{
     "mooncake_abort_request_timeout": 15,
     "attention_backend": "FLASH_ATTN",
     "placement_group_bundle_strategy": "SPREAD"
+  },
+  "comfy": {
+    "enabled": false,
+    "model_name": "comfyui10s",
+    "max_ratio": 0.5,
+    "manage": true,
+    "dir": "",
+    "python": "python3",
+    "port": 8188,
+    "bridge_port": 50009,
+    "workflow_path": "comfy_workflows/comfyui10s.json",
+    "checkpoint": "",
+    "timeout_sec": 120,
+    "startup_timeout_sec": 120,
+    "queue_wait_sec": 60,
+    "sleep_level": 1,
+    "idle_revert_sec": 0
   },
   "server_mode": {
     "enabled": false,
@@ -299,9 +361,58 @@ func LoadOrCreateConfig(filename string) (*ClientConfig, error) {
 	if cfg.VLLM.MaxNumSeqs <= 0 {
 		cfg.VLLM.MaxNumSeqs = 32
 	}
+	applyComfyDefaults(&cfg)
 	applyServerModeDefaults(&cfg)
 
 	return &cfg, nil
+}
+
+// applyComfyDefaults fills in ComfyUI defaults and keeps the machine-share cap legal.
+func applyComfyDefaults(cfg *ClientConfig) {
+	c := &cfg.Comfy
+	if c.ModelName == "" {
+		c.ModelName = "comfyui10s"
+	}
+	if c.Port <= 0 {
+		c.Port = 8188
+	}
+	if c.BridgePort <= 0 {
+		c.BridgePort = 50009
+	}
+	if c.WorkflowPath == "" {
+		c.WorkflowPath = "comfy_workflows/comfyui10s.json"
+	}
+	if c.TimeoutSec <= 0 {
+		c.TimeoutSec = 120
+	}
+	if c.StartupTimeoutSec <= 0 {
+		c.StartupTimeoutSec = 120
+	}
+	if c.QueueWaitSec <= 0 {
+		c.QueueWaitSec = 60
+	}
+	if c.SleepLevel != 2 {
+		c.SleepLevel = 1
+	}
+	if c.IdleRevertSec < 0 {
+		c.IdleRevertSec = 0
+	}
+	// "At most half": the ratio can be lowered but never raised past 0.5.
+	if c.MaxRatio <= 0 || c.MaxRatio > 0.5 {
+		c.MaxRatio = 0.5
+	}
+	if !c.Enabled {
+		return
+	}
+	// Keep the new ports clear of every port the agent already owns.
+	used := map[int]bool{cfg.WebPort: true, cfg.ProxyPort: true, cfg.VLLM.Port: true, cfg.VLLM.MooncakeBootstrapPort: true}
+	if used[c.Port] {
+		c.Port = 8188
+	}
+	used[c.Port] = true
+	if used[c.BridgePort] {
+		c.BridgePort = 50009
+	}
 }
 
 // applyServerModeDefaults fills in hub-mode port and timing defaults, steering clear of

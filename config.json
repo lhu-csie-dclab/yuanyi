@@ -77,5 +77,28 @@
     "attention_backend": "FLASH_ATTN",
     // 【Ray 資源分配策略】Ray 多卡佈局方式 (可選："SPREAD" 散佈於多卡, "PACK" 緊湊堆疊)
     "placement_group_bundle_strategy": "SPREAD"
+  },
+
+  // 【ComfyUI 工作流引擎】(選用，預設關閉；詳見 docs/zh_tw/COMFYUI.md)
+  // 以「機器台數」切分：叢集有 N 台 GPU 機器時，ComfyUI 最多 floor(N*max_ratio) 台，其餘維持 vLLM。
+  // 一台機器同一時間只跑一種引擎，只在「空閒」時才切換，做完保持原角色不卸載。
+  // model 欄位等於 model_name 的請求會被當成 ComfyUI 工作流，其餘走 vLLM。
+  // 啟用後 vLLM 會加上 --enable-sleep-mode 與 VLLM_SERVER_DEV_MODE=1（僅 Linux）。
+  "comfy": {
+    "enabled": false,
+    "model_name": "comfyui10s",
+    "max_ratio": 0.5,
+    "manage": true,
+    "dir": "",
+    "python": "python3",
+    "port": 8188,
+    "bridge_port": 50009,
+    "workflow_path": "comfy_workflows/comfyui10s.json",
+    "checkpoint": "",
+    "timeout_sec": 120,
+    "startup_timeout_sec": 120,
+    "queue_wait_sec": 60,
+    "sleep_level": 1,
+    "idle_revert_sec": 0
   }
 }

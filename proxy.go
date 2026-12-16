@@ -49,6 +49,14 @@ type LocalDispatcher struct {
 	mu          sync.RWMutex            // 保護 topology 快照與 decodeIndex 的讀寫鎖
 	vllmReady   atomic.Bool             // 本機 vLLM 是否已就緒 (通過 /health 確認)
 	localBusy   atomic.Bool             // 本機是否正在處理另一筆請求；用來讓併發請求分流至 P2P 而非全部排本機隊
+
+	comfyReserved sync.Map // peerID -> time.Time：剛派出 ComfyUI 工作的節點，等 gossip 追上前先視為忙碌
+}
+
+// localTextUsable is true when this machine can answer text itself: vLLM is up AND the GPU is
+// in the vLLM role (not handed to ComfyUI).
+func (d *LocalDispatcher) localTextUsable() bool {
+	return d.vllmReady.Load() && d.app.Comfy.TextAllowed()
 }
 
 // NewLocalDispatcher 建構函式：建立 LocalDispatcher 實例。
@@ -412,6 +420,12 @@ func (d *LocalDispatcher) proxyToLocalVLLMDirect(w http.ResponseWriter, r *http.
 	if !d.vllmReady.Load() {
 		return false
 	}
+	// Admit this request to the local vLLM. Refused while the GPU belongs to ComfyUI; while the
+	// request (including its whole SSE stream) is inside, the machine cannot switch to ComfyUI.
+	if !d.app.Comfy.EnterText() {
+		return false
+	}
+	defer d.app.Comfy.ExitText()
 
 	vllmPort := d.app.Config.VLLM.Port
 	if vllmPort <= 0 {
@@ -479,6 +493,10 @@ func (d *LocalDispatcher) streamToLocalVLLM(ctx context.Context, path string, re
 	if !d.vllmReady.Load() {
 		return nil, fmt.Errorf("vLLM 尚未就緒 (warming up)")
 	}
+	if !d.app.Comfy.EnterText() {
+		return nil, fmt.Errorf("本機 GPU 目前由 ComfyUI 使用")
+	}
+	defer d.app.Comfy.ExitText()
 
 	vllmPort := d.app.Config.VLLM.Port
 	if vllmPort <= 0 {
@@ -589,6 +607,13 @@ func (d *LocalDispatcher) handleProxyRequest(w http.ResponseWriter, r *http.Requ
 		modelName = "yuanyi-default"
 	}
 
+	// The fake model name selects the ComfyUI workflow engine instead of vLLM. Handled before
+	// any text routing so a workflow job never touches the vLLM dispatch state.
+	if modelName == d.app.Config.Comfy.ModelName {
+		d.handleComfyRequest(w, r, reqData)
+		return
+	}
+
 	d.mu.RLock()
 	top := d.topology
 	d.mu.RUnlock()
@@ -621,14 +646,32 @@ func (d *LocalDispatcher) handleProxyRequest(w http.ResponseWriter, r *http.Requ
 			if p.Role == RoleRelay || p.Summary == "No GPU Detected" {
 				continue
 			}
+			// A machine whose GPU belongs to ComfyUI has vLLM asleep: it cannot serve text.
+			if !peerServesText(p) {
+				continue
+			}
 			peerIDs = append(peerIDs, p.NodeID)
+		}
+
+		// With ComfyUI in play some machines may hold the comfy role (vLLM asleep): they were
+		// already left out above, and among the rest idle machines go first so text avoids
+		// busy ones. Without ComfyUI anywhere none of this changes the original behaviour.
+		comfyAware := d.app.Comfy != nil || anyPeerHasComfy(knownPeers)
+		idleN := 0
+		if comfyAware {
+			peerIDs = orderPeersForText(peerIDs, knownPeers)
+			for _, id := range peerIDs {
+				if peerIdleForText(knownPeers[id]) {
+					idleN++
+				}
+			}
 		}
 
 		// 步驟 1: 只有在本機 vLLM 就緒「且目前沒有其他請求正在使用本機」時才走本機直通。
 		// 用 CompareAndSwap 搶佔 localBusy 這個名額：搶到才執行本機，執行完（不論成敗）立刻釋放。
 		// 這讓單一請求仍走最快的本機路徑，但多筆併發請求會自動分流到 P2P 遠端節點，
 		// 而不是全部排在同一張本機 GPU 的隊列裡（不再只看「本機是否健康」，而是看「本機是否有空」）。
-		if d.vllmReady.Load() && d.localBusy.CompareAndSwap(false, true) {
+		if d.localTextUsable() && d.localBusy.CompareAndSwap(false, true) {
 			d.app.TUI.AddLog("[PROXY]", fmt.Sprintf("本地 vLLM 處理 (模型: %s)", modelName))
 			ok := d.proxyToLocalVLLMDirect(w, r, reqBytes)
 			d.localBusy.Store(false)
@@ -636,7 +679,7 @@ func (d *LocalDispatcher) handleProxyRequest(w http.ResponseWriter, r *http.Requ
 				return // 成功：已直接 pipe 回應給客戶端
 			}
 			d.app.TUI.AddLog("[WARN]", "本地 vLLM 未回應，自動切換至 P2P 遠端節點備援...")
-		} else if d.vllmReady.Load() {
+		} else if d.localTextUsable() {
 			if len(peerIDs) == 0 {
 				// 單機模式（Swarm 裡目前沒有其他節點，例如 Windows 本機單獨執行）：
 				// 本機忙碌但沒有任何遠端節點可以分流。此時在本機排隊處理，遠比直接回
@@ -664,6 +707,9 @@ func (d *LocalDispatcher) handleProxyRequest(w http.ResponseWriter, r *http.Requ
 				d.mu.Lock()
 				d.decodeIndex = (d.decodeIndex + 1) % len(peerIDs)
 				targetPeerID := peerIDs[d.decodeIndex]
+				if comfyAware {
+					targetPeerID = pickTextPeer(peerIDs, idleN, d.decodeIndex, attempt)
+				}
 				d.mu.Unlock()
 
 				// 注意：這裡刻意不再預先檢查 d.host.Peerstore().Addrs(pid)。透過 GossipSub
@@ -684,7 +730,7 @@ func (d *LocalDispatcher) handleProxyRequest(w http.ResponseWriter, r *http.Requ
 		// 走到這裡通常是「本機忙碌 → 嘗試分流 → 遠端全部不可達」，但本機忙碌不代表本機不能
 		// 處理：vLLM 自己會做 continuous batching，多等一下遠比直接回 502 好。少了這層，
 		// 一旦遠端暫時全部連不上，明明本機有能力服務的請求也會失敗。
-		if d.vllmReady.Load() {
+		if d.localTextUsable() {
 			d.app.TUI.AddLog("[WARN]", fmt.Sprintf("所有 %d 個遠端節點皆不可達，改由本機排隊處理...", peerAttempts))
 			if d.proxyToLocalVLLMDirect(w, r, reqBytes) {
 				return // 成功：本機排隊處理完成
@@ -838,6 +884,7 @@ func StartLocalDispatcher(app *App, h host.Host) {
 			"data": []map[string]interface{}{
 				{"id": "Qwen/Qwen3-4B-AWQ", "object": "model", "created": time.Now().Unix(), "owned_by": "yuanyi"},
 				{"id": "yuanyi-default", "object": "model", "created": time.Now().Unix(), "owned_by": "yuanyi"},
+				{"id": app.Config.Comfy.ModelName, "object": "model", "created": time.Now().Unix(), "owned_by": "yuanyi-comfyui"},
 			},
 		})
 	}
