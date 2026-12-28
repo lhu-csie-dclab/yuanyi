@@ -13,7 +13,7 @@ This document provides a detailed reference for configuration handling in the Yu
 ## 📄 File Overview
 
 - **`config.go`**: Go configuration parser, single-line comment stripper, active NIC detector, and defensive port validator.
-- **`config.json`**: Primary JSON configuration file defining ports, P2P trackers, Docker arguments, and vLLM hyperparameters.
+- **`config.json`**: Primary JSON configuration file defining ports, P2P trackers, Docker arguments, and vLLM-Omni hyperparameters.
 - **`.env.example`**: Environment template for host model paths and docker container environment bindings.
 - **`mooncake.json`**: Low-level protocol and buffer configuration for the Mooncake KV Cache Transfer Engine.
 - **`server_mode` block**: Optional hub mode settings; see [`HUB_MODE.md`](HUB_MODE.md) for the full reference.
@@ -77,10 +77,12 @@ required — see [Reachability](#-reachability-announce_addr--behind_nat).
 | `p2p.server_addresses` | `[]` | String[] | Preferred list of bootstrap/hub seed multiaddresses; any one reachable entry is enough to join the mesh. |
 | `p2p.announce_addr` | *(unset)* | String | The address other nodes should use to reach **this** node, e.g. `/dns4/relay.example.com/tcp/50004`. **Required when running your own relay behind Docker or port-forwarding** — see [Reachability](#-reachability-announce_addr--behind_nat). |
 | `p2p.behind_nat` | *(auto)* | Boolean | Declares this node cannot be dialed from outside its network. Omit it: auto-detection is correct for almost everyone. See [Reachability](#-reachability-announce_addr--behind_nat). |
-| `vllm.port` | `8100` | Integer | Local vLLM engine HTTP endpoint. |
-| `vllm.gpu_memory_utilization` | `0.9` | Float | Maximum VRAM memory allocation ratio reserved for vLLM & KV cache. |
-| `vllm.max_num_seqs` | `32` | Integer | Max concurrent sequences vLLM's scheduler batches at once (`--max-num-seqs`). |
+| `vllm.port` | `8100` | Integer | Local vLLM-Omni engine HTTP endpoint. |
+| `vllm.gpu_memory_utilization` | `0.9` | Float | Maximum VRAM memory allocation ratio reserved for vLLM-Omni & KV cache. |
+| `vllm.max_num_seqs` | `32` | Integer | Max concurrent sequences vLLM-Omni's scheduler batches at once (`--max-num-seqs`). |
 | `vllm.kv_role` | `"kv_both"` | String | P/D disaggregation role: `"kv_prefill"`, `"kv_decode"`, or `"kv_both"`. |
+| `vllm.omni_mode` | `"auto"` | String | `auto` adds `--omni` when the model directory has a `model_index.json`, or its `model_type` contains `omni` or `tts`. Use `on` for other omni models (e.g. BAGEL), `off` to force text mode. |
+| `vllm.deploy_config` | *(unset)* | String | `--omni` only: per-stage YAML, by bundled name (`qwen3_omni_moe.yaml`) or a path the engine can read. Unset uses the model's default. |
 | `vllm.mooncake_bootstrap_port` | `8998` | Integer | Mooncake KV Cache transfer control port. |
 | `server_mode.enabled` | `false` | Boolean | Opts this node into hub mode (merged Central Server responsibilities). See [`HUB_MODE.md`](HUB_MODE.md) for the full `server_mode.*` reference. |
 

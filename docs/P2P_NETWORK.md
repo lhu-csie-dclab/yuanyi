@@ -108,5 +108,5 @@ func generateVIP(peerID string) string {
 Every 3 seconds, `gossipPublisher` broadcasts a JSON `GPUInfo` payload containing:
 - Node ID & Multiaddress
 - GPU model summary, core temp (℃), utilization (%), and power draw (W)
-- vLLM metrics: Prefill speed, Gen speed, TTFT, and active request queue
+- vLLM-Omni metrics: Prefill speed, Gen speed, TTFT, and active request queue
 - Cumulative processed token statistics

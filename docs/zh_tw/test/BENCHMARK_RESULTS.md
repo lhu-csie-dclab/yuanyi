@@ -1,5 +1,8 @@
 # Yuanyi Client - 壓測與效能測試結果報告 (繁體中文)
 
+> [!NOTE]
+> 本紀錄是在舊的 vLLM 執行環境上測得，尚未以 vLLM-Omni 重測。
+
 本文件呈現使用 **[NVIDIA AIPerf Benchmark Suite](https://github.com/ai-dynamo/aiperf)** 於 Yuanyi Client 進行 10,000 次請求壓測的官方數據。
 
 ---

@@ -60,4 +60,4 @@
 ### 3.1 `proxy.go` - 本地优先代理分发器
 - **详细技术手册**：**[🔀 Gateway Proxy 手册 (`docs/zh_cn/GATEWAY_PROXY.md`)](GATEWAY_PROXY.md)**
 - **模块名称**：OpenAI API Gateway & Disaggregated Scheduler
-- **系统角色**：于 `50006` 端口提供兼容 OpenAI 格式的 API 网关。支持 `atomic.Bool` vLLM 健康预热检查、透明 0ms SSE 流式代理。
+- **系统角色**：于 `50006` 端口提供兼容 OpenAI 格式的 API 网关。支持 `atomic.Bool` vLLM-Omni 健康预热检查、透明 0ms SSE 流式代理。

@@ -95,3 +95,12 @@ error opening hop stream to relay: protocols not supported: [/libp2p/circuit/rel
 ### 說明：
 - **`"protocol": "tcp"`**：強制採用標準 TCP Socket 進行跨節點 KV Cache 傳輸（相容標準乙太網路）。
 - **`"local_buffer_size": "17179869184"`**：分配 16 GB 本機 RAM 緩衝區作為 KV 快取暫存空間。
+
+---
+
+## 🧩 vLLM-Omni 專用設定（`vllm` 區塊）
+
+- **`omni_mode`**（預設 `"auto"`）：模型目錄有 `model_index.json`，或 `model_type` 含 `omni`／`tts` 時加上 `--omni`。其他 omni 模型（如 BAGEL）請設 `"on"`；`"off"` 一律以文字模型啟動。
+- **`deploy_config`**（選填）：僅 `--omni` 使用，各 stage 的 YAML，可填內建檔名或引擎讀得到的路徑，不填則用模型預設。
+
+使用 `--omni` 時，`gpu_memory_utilization`、`max_model_len`、`tensor_parallel_size`、`dtype` 等改由 deploy YAML 決定。文字模型的參數不變。

@@ -99,7 +99,7 @@ Assume **everything is visible to strangers**:
 - ❌ Not fine: personal information, credentials, client or patient data, proprietary content,
   anything confidential
 
-Also be aware that the dashboard (`:50007`), the API gateway (`:50006`) and vLLM (`:8100`) have
+Also be aware that the dashboard (`:50007`), the API gateway (`:50006`) and vLLM-Omni (`:8100`) have
 **no authentication**. Anyone who can reach those ports on your machine can use your GPU and read
 your node's configuration and logs. Do not expose them to the open internet — see
 [`SECURITY.md`](SECURITY.md).
@@ -126,7 +126,7 @@ The risks in this document are specific to **sharing a swarm with people you do 
 | Your prompts | ⚠️ Readable by whichever node executes them |
 | Other people's prompts | ⚠️ Will execute on your GPU, content outside your control |
 | `swarm.key` | 🔑 Admission control only — members are fully trusted |
-| Dashboard / gateway / vLLM ports | 🔓 No authentication |
+| Dashboard / gateway / vLLM-Omni ports | 🔓 No authentication |
 | Maturity | 🧪 Experimental — no guarantees of any kind |
 
 **Do not share private or sensitive information through a swarm you do not fully control.**

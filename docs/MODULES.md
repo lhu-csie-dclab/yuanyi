@@ -13,7 +13,7 @@ This document indexes all source code files in the **Yuanyi Client Agent**, deta
 | **[`config.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/config.go)** | Config Parser & NIC Auto-Detector | `ClientConfig`, `VLLMConfig` | [`docs/CONFIG.md`](CONFIG.md) |
 | **[`proxy.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/proxy.go)** | API Gateway & Local-First Proxy | `LocalDispatcher`, `BackendInfo` | [`docs/GATEWAY_PROXY.md`](GATEWAY_PROXY.md) |
 | **[`p2p.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/p2p.go)** | libp2p Mesh & GossipSub Network | `NetworkNode`, `GPUInfo` | [`docs/P2P_NETWORK.md`](P2P_NETWORK.md) |
-| **[`runner.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/runner.go)** | Ray & vLLM Process Orchestrator | `Runner` | [`docs/RUNNER_DOCKER.md`](RUNNER_DOCKER.md) |
+| **[`runner.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/runner.go)** | Ray & vLLM-Omni Process Orchestrator | `Runner` | [`docs/RUNNER_DOCKER.md`](RUNNER_DOCKER.md) |
 | **[`sys.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/sys.go)** | Metrics Scraper & NVML Telemetry | `SysMonitor`, `VLLMMetrics` | [`docs/TELEMETRY_SYS.md`](TELEMETRY_SYS.md) |
 | **[`tui.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/tui.go)** | Terminal UI & Stats Persistence | `TUI`, `Stats`, `PersistentStats` | [`docs/DASHBOARD_UI.md`](DASHBOARD_UI.md) |
 | **[`web.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/web.go)** | Web Dashboard HTTP server & `embed.FS` of `web-ui/dist/` | `embed.FS` | [`docs/DASHBOARD_UI.md`](DASHBOARD_UI.md) |

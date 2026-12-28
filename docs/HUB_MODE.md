@@ -21,7 +21,7 @@ endpoints.
 ## 🧭 What Hub Mode Adds
 
 Any client node can opt into hub mode. A hub node keeps doing everything a normal client does
-(running its own vLLM inference, joining the P2P swarm, exposing its own OpenAI gateway) and
+(running its own vLLM-Omni inference, joining the P2P swarm, exposing its own OpenAI gateway) and
 additionally takes on the responsibilities that used to require a separate Central Server
 process:
 
@@ -47,7 +47,7 @@ simply do not want your GPU used by others.
 
 A relay-only node:
 
-- **Runs no local inference.** Ray and vLLM are never started, so **no GPU is required at all**.
+- **Runs no local inference.** Ray and vLLM-Omni are never started, so **no GPU is required at all**.
 - **Provides the libp2p Circuit Relay v2 service**, letting NAT'd peers reach each other through
   it. That is the contribution.
 - **Runs the hub services** (peer database, scoring, topology API) — `relay_only` implies
@@ -145,7 +145,7 @@ PeerID across restarts. This matters most for hub nodes, since other nodes may c
 | :--- | :--- | :--- |
 | `p2p.server_addresses` | `[]` | Preferred list of bootstrap/hub seed multiaddresses. |
 | `server_mode.enabled` | `false` | Turns hub mode on for this node. |
-| `server_mode.relay_only` | `false` | Contribute relaying instead of GPU inference: no local vLLM, advertises `role: "relay"` so peers do not dispatch work here. Implies `enabled`. |
+| `server_mode.relay_only` | `false` | Contribute relaying instead of GPU inference: no local vLLM-Omni, advertises `role: "relay"` so peers do not dispatch work here. Implies `enabled`. |
 | `server_mode.p2p_port` | `50004` | Fixed libp2p listen port so other nodes can dial in. |
 | `server_mode.proxy_port` | `50008` | Central prefill/decode dispatcher HTTP port. |
 | `server_mode.expose_gateway` | `false` | Whether `proxy_port`'s central OpenAI-compatible gateway binds to all interfaces instead of `127.0.0.1` only. Nothing inside the swarm calls it, so most deployments never need this. |
@@ -204,8 +204,8 @@ curl -X POST http://<hub>:50008/hub/api/debug/reset_stats
 ```
 
 Reversing the order accomplishes nothing: the next gossip round (~3s) re-merges whatever the
-nodes are still broadcasting. Note also that token counters re-sync from vLLM's own Prometheus
-totals within ~2s, so clearing those for real needs a vLLM restart too; request counters have no
+nodes are still broadcasting. Note also that token counters re-sync from vLLM-Omni's own Prometheus
+totals within ~2s, so clearing those for real needs a vLLM-Omni restart too; request counters have no
 such external source and stay cleared.
 
 The hub dashboard itself has no `server_mode.*` port of its own for its UI — its views are part

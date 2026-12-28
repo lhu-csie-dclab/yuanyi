@@ -29,7 +29,7 @@ The Terminal User Interface (TUI) is built using `tview` and `tcell`. It provide
 
 - **Tab 1: Dashboard**: Split-screen displaying Node Statistics (left) and connected P2P Swarm Peer Table (right).
 - **Tab 2: System Logs**: Application lifecycle logs with colorized log levels (`[INFO]`, `[WARN]`, `[ERROR]`, `[GOSSIP]`).
-- **Tab 3: vLLM Console**: Real-time stdout/stderr output from the local vLLM engine process.
+- **Tab 3: vLLM Console**: Real-time stdout/stderr output from the local vLLM-Omni engine process.
 - **Tab 4: Docker Logs**: Container output logs from Docker CLI.
 
 ### Interactive Hotkeys
@@ -125,7 +125,7 @@ Client-side endpoints (`web.go`, always available):
 | **`GET /api/node_info`** | `GET` | Returns local PeerID, bootstrap host, and `hub_mode_enabled`. |
 | **`GET /api/local_stats`** | `GET` | Returns local processed request count, token statistics, and leaderboard rank. |
 | **`GET /api/stats`** | `GET` | Calculates cluster-wide aggregate throughput, average TTFT, and average KV cache usage. |
-| **`GET /api/logs`** | `GET` | Returns recent system, vLLM, and Docker log lines. |
+| **`GET /api/logs`** | `GET` | Returns recent system, vLLM-Omni, and Docker log lines. |
 | **`GET /api/config`** | `GET` | Reads current `config.json` contents. |
 | **`POST /api/config`** | `POST` | Updates `config.json` dynamically and creates timestamped backups in `backups/`. |
 | **`GET /api/config/backups`** | `GET` | Lists all configuration backups stored in `backups/`. |

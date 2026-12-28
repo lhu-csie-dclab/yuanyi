@@ -14,9 +14,9 @@ API Client (aiperf / OpenAI SDK)
        ▼
 LocalDispatcher (proxy.go :50006)
        │
-       ├─► 1. Check vLLM Readiness (atomic.Bool)
+       ├─► 1. Check vLLM-Omni Readiness (atomic.Bool)
        │
-       ├─► 2. Local vLLM (127.0.0.1:8100)
+       ├─► 2. Local vLLM-Omni (127.0.0.1:8100)
        │       - Zero-Buffer SSE Passthrough (http.Flusher)
        │       - Instant 0ms response
        │
@@ -28,10 +28,10 @@ LocalDispatcher (proxy.go :50006)
 
 ## 🚀 Key Dispatcher Features
 
-### 1. vLLM Health Check & Readiness State (`startVLLMHealthChecker`)
+### 1. vLLM-Omni Health Check & Readiness State (`startVLLMHealthChecker`)
 - Scrapes `http://127.0.0.1:8100/health` every 5 seconds.
-- Sets `vllmReady` (`atomic.Bool`) to `true` when vLLM responds with `200 OK`.
-- Silently suppresses log warnings during initial 15-30 second vLLM model loading.
+- Sets `vllmReady` (`atomic.Bool`) to `true` when vLLM-Omni responds with `200 OK`.
+- Silently suppresses log warnings during initial 15-30 second vLLM-Omni model loading.
 
 ### 2. Transparent Zero-Buffer SSE Passthrough (`proxyToLocalVLLMDirect`)
 - Forwards HTTP POST requests directly to `http://127.0.0.1:8100/v1/chat/completions`.
@@ -52,7 +52,7 @@ LocalDispatcher (proxy.go :50006)
 ### Mode 1: Local-First & PD-Together Hybrid Mode (`IsPDTogether == true`)
 1. **Primary**: Routes to local GPU (`127.0.0.1:8100`), but only if the local slot
    (`localBusy`) is currently free.
-2. **Backup**: If local vLLM is unready, currently busy with another request, or fails,
+2. **Backup**: If local vLLM-Omni is unready, currently busy with another request, or fails,
    selects remote P2P peers via Round-Robin (`streamToPeer`).
 
 ### Mode 2: Disaggregated Prefill/Decode Mode (`IsPDTogether == false`)

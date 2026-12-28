@@ -64,7 +64,7 @@
 - **詳細技術手冊**：**[🔀 Gateway Proxy 手冊 (`docs/zh_tw/GATEWAY_PROXY.md`)](GATEWAY_PROXY.md)**
 - **模組名稱**：OpenAI API Gateway & Disaggregated Scheduler
 - **系統角色**：
-  於 `50006` 埠提供相容 OpenAI 格式的 API 網關。支援 `atomic.Bool` vLLM 健康預熱檢查、透明 0ms SSE 串流代理、Mode 1 混合與 Mode 2 分離推理調度器。
+  於 `50006` 埠提供相容 OpenAI 格式的 API 網關。支援 `atomic.Bool` vLLM-Omni 健康預熱檢查、透明 0ms SSE 串流代理、Mode 1 混合與 Mode 2 分離推理調度器。
 
 ---
 
@@ -80,11 +80,11 @@
 
 ## ⚡ Layer 5: 進程與容器編排 (Process & Container Orchestration)
 
-### 5.1 `runner.go` - Ray 叢集與 vLLM 進程管理器
+### 5.1 `runner.go` - Ray 叢集與 vLLM-Omni 進程管理器
 - **詳細技術手冊**：**[🏃 Process & Docker 手冊 (`docs/zh_tw/RUNNER_DOCKER.md`)](RUNNER_DOCKER.md)**
 - **模組名稱**：Process & Container Orchestrator
 - **系統角色**：
-  當 Go Agent 作為容器內 PID 1 時，原生執行並管理 Ray Head 與 vLLM 推理引擎進程。
+  當 Go Agent 作為容器內 PID 1 時，原生執行並管理 Ray Head 與 vLLM-Omni 推理引擎進程。
 
 ---
 
@@ -94,7 +94,7 @@
 - **詳細技術手冊**：**[📊 Telemetry & Metrics 手冊 (`docs/zh_tw/TELEMETRY_SYS.md`)](TELEMETRY_SYS.md)**
 - **模組名稱**：System & Hardware Telemetry Agent
 - **系統角色**：
-  每 2 秒爬取 vLLM Prometheus Metrics 端點與 NVML `nvidia-smi` 顯卡溫度、功耗與 VRAM 使用率。
+  每 2 秒爬取 vLLM-Omni Prometheus Metrics 端點與 NVML `nvidia-smi` 顯卡溫度、功耗與 VRAM 使用率。
 
 ---
 

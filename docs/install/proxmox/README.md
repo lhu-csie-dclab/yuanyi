@@ -24,7 +24,7 @@ it (end of §6), [`install.sh`](../../../install.sh) takes over and replaces §7
 
 ```bash
 # run this INSIDE the LXC container, not on the Proxmox host
-curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/main/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/vllm-to-omni/install.sh -o install.sh
 bash install.sh
 ```
 
@@ -163,7 +163,7 @@ pct create 200 local:vztmpl/ubuntu-26.04-standard_26.04-1_amd64.tar.zst \
 | `--unprivileged 1` | Recommended. GPU passthrough works fine unprivileged; §5/§6 cover the two extra steps it requires. |
 | `--features nesting=1` | **Mandatory** — Docker cannot run inside the container without it. |
 | `--rootfs nvme:100` | Allow ~100 GB: the CUDA runtime image alone is over 15 GB, plus model weights. |
-| `--memory 16384` | vLLM's host-side buffers need real RAM in addition to VRAM. |
+| `--memory 16384` | vLLM-Omni's host-side buffers need real RAM in addition to VRAM. |
 
 Do **not** start it yet.
 
@@ -195,7 +195,7 @@ EOF
 
 > [!NOTE]
 > The same `/dev/nvidiaN` may be mounted into multiple containers — LXC does not enforce
-> exclusivity. That is useful for sharing, but two vLLM instances on one 8 GB card will exhaust
+> exclusivity. That is useful for sharing, but two vLLM-Omni instances on one 8 GB card will exhaust
 > VRAM.
 
 Start it and confirm the devices arrived:
@@ -309,7 +309,7 @@ git clone https://huggingface.co/Qwen/Qwen3-4B-AWQ     # ~2.5 GB
 
 ```bash
 cd /root
-git clone https://github.com/lhu-csie-dclab/yuanyi.git
+git clone -b vllm-to-omni https://github.com/lhu-csie-dclab/yuanyi.git
 cd yuanyi
 ```
 
@@ -346,7 +346,7 @@ docker compose logs -f          # model load takes ~45-90s
 Verify:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8100/health      # vLLM
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8100/health      # vLLM-Omni
 curl -s http://127.0.0.1:50006/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model":"Qwen/Qwen3-4B-AWQ","messages":[{"role":"user","content":"Hello"}],"max_tokens":50}'
@@ -395,7 +395,7 @@ Each layer fails differently — the error tells you which one to fix.
 | `could not select device driver "" with capabilities: [[gpu]]` | Toolkit | `nvidia-ctk runtime configure --runtime=docker` was not run, or Docker was not restarted. |
 | Docker won't start at all in the container | LXC features | `--features nesting=1` missing. Add to the container config and reboot it. |
 | Host driver works, container was fine, breaks after reboot | Host modules | `nvidia_uvm` not auto-loaded. See the `/etc/modules-load.d/nvidia.conf` step in §1. |
-| vLLM OOM although the GPU looks idle | VRAM sharing | Another container is holding VRAM on the same `/dev/nvidiaN`. Check with `nvidia-smi` **on the host** — a container only sees its own processes. |
+| vLLM-Omni OOM although the GPU looks idle | VRAM sharing | Another container is holding VRAM on the same `/dev/nvidiaN`. Check with `nvidia-smi` **on the host** — a container only sees its own processes. |
 
 ---
 
@@ -404,4 +404,4 @@ Each layer fails differently — the error tells you which one to fix.
 - [`docs/install/ubuntu/README.md`](../ubuntu/README.md) — Ubuntu deployment (applies inside the container)
 - [`docs/install/windows/README.md`](../windows/README.md) — native Windows deployment
 - [`docs/test/MULTI_NODE_CLONE_TEST.md`](../../test/MULTI_NODE_CLONE_TEST.md) — the 10-node cluster built this way
-- [`docs/RUNNER_DOCKER.md`](../../RUNNER_DOCKER.md) — Docker/Ray/vLLM orchestration internals
+- [`docs/RUNNER_DOCKER.md`](../../RUNNER_DOCKER.md) — Docker/Ray/vLLM-Omni orchestration internals

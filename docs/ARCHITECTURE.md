@@ -58,13 +58,13 @@ This document provides an exhaustive, multi-layered architectural specification 
 - **Subsystem Handles**:
   - `Config (*ClientConfig)`: Global options parsed from `config.json`.
   - `TUI (*TUI)`: Terminal user interface & ring-buffer logger (`tui.go`).
-  - `Sys (*SysMonitor)`: Hardware & vLLM Prometheus metrics scraper (`sys.go`).
+  - `Sys (*SysMonitor)`: Hardware & vLLM-Omni Prometheus metrics scraper (`sys.go`).
   - `P2P (*NetworkNode)`: libp2p host, DHT, & GossipSub network (`p2p.go`).
-  - `Runner (*Runner)`: Ray Head & vLLM process/container orchestrator (`runner.go`).
+  - `Runner (*Runner)`: Ray Head & vLLM-Omni process/container orchestrator (`runner.go`).
 - **Lifecycle Methods**:
   - `NewApp(cfg)`: Instantiates master engine and builds sub-modules.
   - `Start(ctx)`: Sequentially boots `Sys`, `P2P`, `Runner`, `WebDashboard`, and starts `TUI`.
-  - `Stop()`: Teardown sequence terminating Ray/vLLM processes and closing P2P handles.
+  - `Stop()`: Teardown sequence terminating Ray/vLLM-Omni processes and closing P2P handles.
 
 ---
 
@@ -77,7 +77,7 @@ This document provides an exhaustive, multi-layered architectural specification 
 - **Struct Definitions**:
   - `DockerConfig`: Container name, image tag, network mode (`host`), shared memory (`16gb`), and NCCL network interface.
   - `PathsConfig`: Host-to-container volume mount mapping (`config_path`, `model_path`, `mooncake_path`).
-  - `VLLMConfig`: vLLM engine arguments (`model_name`, `max_model_len`, `gpu_memory_utilization`, `port`, `kv_role`, `mooncake_bootstrap_port`).
+  - `VLLMConfig`: vLLM-Omni engine arguments (`model_name`, `max_model_len`, `gpu_memory_utilization`, `port`, `kv_role`, `mooncake_bootstrap_port`).
   - `P2PConfig`: Multiaddress connection string for Tracker/Bootstrap node.
   - `ClientConfig`: Master container struct mapping full `config.json`.
 - **Core Functions**:
@@ -92,14 +92,14 @@ This document provides an exhaustive, multi-layered architectural specification 
 ### 3.1 `proxy.go` - Local-First Gateway & P/D Scheduler
 - **Module Name**: OpenAI API Gateway & Disaggregated Scheduler
 - **System Role**:
-  Serves an OpenAI-compatible API Gateway on port `50006` (`/v1/chat/completions`, `/v1/models`, `/health`). Implements Local-First routing with zero-buffer SSE streaming and vLLM readiness checking.
+  Serves an OpenAI-compatible API Gateway on port `50006` (`/v1/chat/completions`, `/v1/models`, `/health`). Implements Local-First routing with zero-buffer SSE streaming and vLLM-Omni readiness checking.
 - **Key Mechanisms**:
-  1. **vLLM Readiness Checking (`startVLLMHealthChecker`)**:
+  1. **vLLM-Omni Readiness Checking (`startVLLMHealthChecker`)**:
      Background polling checks `http://127.0.0.1:8100/health` with `atomic.Bool` state, preventing warmup errors during initial model loading.
   2. **Local-First Passthrough (`proxyToLocalVLLMDirect`)**:
-     Pipes HTTP POST requests directly to local GPU vLLM (`8100`) using zero-buffer `http.Flusher` streaming. Delivers 0ms network overhead and full Server-Sent Events (SSE) compatibility.
+     Pipes HTTP POST requests directly to local GPU vLLM-Omni (`8100`) using zero-buffer `http.Flusher` streaming. Delivers 0ms network overhead and full Server-Sent Events (SSE) compatibility.
   3. **Mode 1: Local-First & PD-Together Hybrid Mode**:
-     Tries local GPU execution first. If local vLLM is unready/failing, automatically falls back to remote P2P peers.
+     Tries local GPU execution first. If local vLLM-Omni is unready/failing, automatically falls back to remote P2P peers.
   4. **Mode 2: Disaggregated Prefill/Decode Mode**:
      Executes two-stage chained inference across specialized Prefill and Decode nodes, passing Mooncake KV Cache transfer parameters.
   5. **Mooncake KV Tunnel Proxy (`handleKVTunnel`)**:
@@ -128,17 +128,17 @@ This document provides an exhaustive, multi-layered architectural specification 
 
 ## ⚡ Layer 5: Process & Container Orchestration
 
-### 5.1 `runner.go` - Ray Cluster & vLLM Direct Process Manager
+### 5.1 `runner.go` - Ray Cluster & vLLM-Omni Direct Process Manager
 - **Module Name**: Process & Container Orchestrator
 - **System Role**:
-  Manages the lifecycle of Ray Head node and vLLM inference engine processes inside the container (Direct Mode) or via Docker CLI (Container Mode).
+  Manages the lifecycle of Ray Head node and vLLM-Omni inference engine processes inside the container (Direct Mode) or via Docker CLI (Container Mode).
 - **Core Operations**:
-  - `isDirectExecution()`: Detects whether running inside the All-in-One container (`ALL_IN_ONE=true` or `/opt/dynamo/venv/bin/vllm` present).
+  - `isDirectExecution()`: Detects whether running inside the All-in-One container (`ALL_IN_ONE=true` or `vllm-omni` on `PATH` without a Docker socket).
   - `startVLLMDirectly(ctx)`:
-    1. Direct execution of `/opt/dynamo/venv/bin/ray start --head --dashboard-port 8275 --port 6389`.
-    2. Constructs `vllm serve` arguments (`--gpu-memory-utilization 0.9`, `--max-model-len 16384`, `--max-num-seqs 32`, `--kv-transfer-config MooncakeConnector`).
+    1. Direct execution of `ray start --head --dashboard-port 8275 --port 6389`.
+    2. Constructs `vllm-omni serve` arguments (`--gpu-memory-utilization 0.9`, `--max-model-len 16384`, `--max-num-seqs 32`, `--kv-transfer-config MooncakeConnector`).
     3. Pipes stdout and stderr in real-time to TUI log buffers.
-  - `Stop()`: Sends termination signals (`Kill()`) to Ray and vLLM processes on shutdown.
+  - `Stop()`: Sends termination signals (`Kill()`) to Ray and vLLM-Omni processes on shutdown.
 
 ---
 
@@ -147,9 +147,9 @@ This document provides an exhaustive, multi-layered architectural specification 
 ### 6.1 `sys.go` - Metrics Scraper & NVML GPU Monitor
 - **Module Name**: System & Hardware Telemetry Agent
 - **System Role**:
-  Scrapes vLLM Prometheus metrics endpoint (`http://localhost:8100/metrics`) every 2 seconds and queries GPU hardware state via `nvidia-smi`.
+  Scrapes vLLM-Omni Prometheus metrics endpoint (`http://localhost:8100/metrics`) every 2 seconds and queries GPU hardware state via `nvidia-smi`.
 - **Telemetry Indicators**:
-  - **vLLM Inference Metrics**: Prefill speed (tokens/s), Generation speed (tokens/s), TTFT (s), KV Cache memory usage (%), Queue depth (Active Requests).
+  - **vLLM-Omni Inference Metrics**: Prefill speed (tokens/s), Generation speed (tokens/s), TTFT (s), KV Cache memory usage (%), Queue depth (Active Requests).
   - **Host System Metrics**: CPU utilization (%) and Process RSS memory (MB/GB) using `gopsutil`.
   - **GPU Hardware Telemetry**: GPU core temp (℃), GPU utilization (%), VRAM usage (MB/Total MB), power draw (W), fan speed (%), and driver version.
 
@@ -163,7 +163,7 @@ This document provides an exhaustive, multi-layered architectural specification 
   Renders a 4-tab interactive terminal interface (`tview`/`tcell`) with thread-safe ring-buffer logging, auto-scroll, and disk persistence (`stats.json`).
 - **Features**:
   - **Tab 1: Dashboard**: Live Node statistics (CPU, RAM, GPU, Requests, Tokens) + Connected Peers table.
-  - **Tabs 2-4: Logs**: System logs, vLLM console output, and Docker logs.
+  - **Tabs 2-4: Logs**: System logs, vLLM-Omni console output, and Docker logs.
   - **Headless Fallback**: Automatically falls back to background headless mode if running without TTY.
   - **Persistence**: Periodically saves metrics to `./stats.json` every 5 seconds.
 
@@ -180,7 +180,7 @@ This document provides an exhaustive, multi-layered architectural specification 
   - `GET /api/peers`: Online P2P peers status.
   - `GET /api/node_info`: Local PeerID & server addresses.
   - `GET /api/stats`: Cluster-wide throughput, TTFT, & KV cache metrics.
-  - `GET /api/logs`: Aggregated system, vLLM, and Docker logs.
+  - `GET /api/logs`: Aggregated system, vLLM-Omni, and Docker logs.
   - `GET /POST /api/config`: Reads, updates, and backups `config.json`.
 
 ---
@@ -204,7 +204,7 @@ This document provides an exhaustive, multi-layered architectural specification 
 - **Module Name**: Hub Dispatch Service
 - **System Role**:
   Mirrors `proxy.go`'s dispatcher, but scoped to this hub's own view of the mesh (built from
-  its local `peers.db`) rather than the local vLLM instance. Serves `/api/cluster_topology` and
+  its local `peers.db`) rather than the local vLLM-Omni instance. Serves `/api/cluster_topology` and
   the same OpenAI-compatible endpoints on `server_mode.proxy_port`.
 
 ### 8.4 `server_web.go` - Hub Dashboard API

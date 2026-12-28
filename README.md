@@ -8,8 +8,8 @@
 [![Security Scan](https://github.com/lhu-csie-dclab/yuanyi/actions/workflows/security.yml/badge.svg)](https://github.com/lhu-csie-dclab/yuanyi/actions)
 [![Go Version](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat&logo=go)](https://golang.org)
 [![CUDA Version](https://img.shields.io/badge/CUDA-13.0+-76B900?style=flat&logo=nvidia)](https://developer.nvidia.com/cuda-toolkit)
-[![vLLM Support](https://img.shields.io/badge/vLLM-v0.20.1+-FF6F00?style=flat)](https://github.com/vllm-project/vllm)
-[![Mooncake Transfer Engine](https://img.shields.io/badge/Mooncake-v0.3.10.post2-red?style=flat)](https://github.com/kvcache-ai/Mooncake)
+[![vLLM-Omni](https://img.shields.io/badge/vLLM--Omni-v0.34.0-FF6F00?style=flat)](https://github.com/vllm-project/vllm-omni)
+[![Mooncake Transfer Engine](https://img.shields.io/badge/Mooncake-v0.3.14+-red?style=flat)](https://github.com/kvcache-ai/Mooncake)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 A decentralized, peer-to-peer LLM inference network that lets **anyone with a GPU contribute computing power** and **anyone with internet access run large language models** — from home, from a data center, or from a phone on mobile data.
@@ -24,7 +24,7 @@ One binary, one shared key file, and you're part of a global GPU mesh. No centra
 
 Traditional LLM deployment locks you into a single machine or a cloud provider. Yuanyi turns every participating GPU into a node in a global inference network:
 
-- **Prefill/Decode (P/D) Disaggregation** — The inference pipeline is split across nodes: one machine handles the compute-heavy prefill stage, another handles token generation. This is powered by [vLLM](https://github.com/vllm-project/vllm)'s native P/D separation with [Mooncake KV-cache transfer](https://github.com/kvcache-ai/Mooncake), moving KV caches directly between GPUs over the network instead of recomputing them.
+- **Prefill/Decode (P/D) Disaggregation** — The inference pipeline is split across nodes: one machine handles the compute-heavy prefill stage, another handles token generation. This is powered by the native P/D separation of [vLLM](https://github.com/vllm-project/vllm) (running inside [vLLM-Omni](https://github.com/vllm-project/vllm-omni)) with [Mooncake KV-cache transfer](https://github.com/kvcache-ai/Mooncake), moving KV caches directly between GPUs over the network instead of recomputing them.
 
 - **True Peer-to-Peer, No Central Dependency** — Built on [libp2p](https://github.com/libp2p/go-libp2p) with Kademlia DHT, GossipSub, and automatic NAT traversal (hole punching, UPnP, relay). Nodes discover each other on the local network via mDNS and across the internet via bootstrap seeds. Any number of nodes can act as hubs — there is no single point of failure.
 
@@ -62,9 +62,9 @@ For deep-dive technical documentation, multi-layered architectural specification
 - **[📦 Master App Container Specification (`docs/APP_CONTAINER.md`)](docs/APP_CONTAINER.md)**: Detailed specification of `app.go`, covering struct handles, instantiation, execution flow, and teardown sequence.
 - **[⚙️ Configuration Management Guide (`docs/CONFIG.md`)](docs/CONFIG.md)**: Comprehensive guide for `config.go`, `config.json`, `.env.example`, and `mooncake.json`.
 - **[🌐 P2P Mesh Network & Swarm Key Guide (`docs/P2P_NETWORK.md`)](docs/P2P_NETWORK.md)**: Detailed guide for `p2p.go`, Badger DB peerstore, GossipSub, TCP VIP proxies, and `swarm.key` generation.
-- **[🔀 OpenAI API Gateway & Proxy Guide (`docs/GATEWAY_PROXY.md`)](docs/GATEWAY_PROXY.md)**: Detailed guide for `proxy.go`, Local-First transparent SSE streaming, vLLM health check, and P/D scheduler.
-- **[🏃 Process Management & Docker Stack Guide (`docs/RUNNER_DOCKER.md`)](docs/RUNNER_DOCKER.md)**: Detailed guide for `runner.go`, `Dockerfile`, `docker-compose.yml`, and Ray/vLLM orchestration.
-- **[📊 System Telemetry & Metrics Guide (`docs/TELEMETRY_SYS.md`)](docs/TELEMETRY_SYS.md)**: Detailed guide for `sys.go`, vLLM Prometheus metrics scraping, NVML GPU stats, and `stats.json`.
+- **[🔀 OpenAI API Gateway & Proxy Guide (`docs/GATEWAY_PROXY.md`)](docs/GATEWAY_PROXY.md)**: Detailed guide for `proxy.go`, Local-First transparent SSE streaming, vLLM-Omni health check, and P/D scheduler.
+- **[🏃 Process Management & Docker Stack Guide (`docs/RUNNER_DOCKER.md`)](docs/RUNNER_DOCKER.md)**: Detailed guide for `runner.go`, `Dockerfile`, `docker-compose.yml`, and Ray/vLLM-Omni orchestration.
+- **[📊 System Telemetry & Metrics Guide (`docs/TELEMETRY_SYS.md`)](docs/TELEMETRY_SYS.md)**: Detailed guide for `sys.go`, vLLM-Omni Prometheus metrics scraping, NVML GPU stats, and `stats.json`.
 - **[🖥️ User Interfaces & Web Dashboard Guide (`docs/DASHBOARD_UI.md`)](docs/DASHBOARD_UI.md)**: Detailed guide for `tui.go` (4-tab terminal console, headless mode) and the Vue 3 + Vite + Tailwind CSS web dashboard (`web-ui/`, embedded via `web.go` on port `50007`).
 - **[📈 NVIDIA AIPerf Benchmark & Stress Test Results (`docs/test/BENCHMARK_RESULTS.md`)](docs/test/BENCHMARK_RESULTS.md)**: Official 10,000 requests stress test results evaluated on 10 x RTX A2000 8GB GPUs using NVIDIA AIPerf.
 - **[🧬 Multi-Node Fresh-Clone & Concurrent Multi-GPU Test (`docs/test/MULTI_NODE_CLONE_TEST.md`)](docs/test/MULTI_NODE_CLONE_TEST.md)**: Validates a from-scratch `git clone` deployed across 10 independent nodes on 2 hosts, confirming 10 distinct physical GPUs each serve real inference, sequentially and concurrently.
@@ -93,12 +93,12 @@ flowchart TB
             GoAgent["PID 1: Go Client Orchestrator (app.go)"]
             
             subgraph GatewayLayer["OpenAI API Gateway (50006)"]
-                Dispatcher["LocalDispatcher (proxy.go)\n- Local-First Strategy\n- Transparent SSE Passthrough\n- vLLM Readiness Check"]
+                Dispatcher["LocalDispatcher (proxy.go)\n- Local-First Strategy\n- Transparent SSE Passthrough\n- vLLM-Omni Readiness Check"]
             end
             
             subgraph EngineLayer["Local Inference Engine"]
                 RayHead["Ray Head Cluster (6389 / 8275)"]
-                VLLM["vLLM Engine (8100)\n- Qwen3 / Llama Models\n- MooncakeConnector (8998)"]
+                VLLM["vLLM-Omni Engine (8100)\n- Qwen3 / Llama Models\n- MooncakeConnector (8998)"]
             end
             
             subgraph Dashboards["Monitoring Interfaces"]
@@ -132,13 +132,13 @@ flowchart TB
 ## ✨ Key Features
 
 - **🚀 Local-First Proxy & Zero-Buffer SSE Streaming**:
-  Directly pipes incoming HTTP requests to the local GPU-accelerated vLLM engine (`http://127.0.0.1:8100`) using zero-buffer chunked streaming (`http.Flusher`). Delivers instant responses with 0ms network overhead and full Server-Sent Events (SSE) compatibility for benchmark tools like `aiperf`.
+  Directly pipes incoming HTTP requests to the local GPU-accelerated vLLM-Omni engine (`http://127.0.0.1:8100`) using zero-buffer chunked streaming (`http.Flusher`). Delivers instant responses with 0ms network overhead and full Server-Sent Events (SSE) compatibility for benchmark tools like `aiperf`.
 
-- **⚡ Atomic vLLM Readiness Health Check**:
-  Background polling tracks vLLM startup and model weight allocation via `http://127.0.0.1:8100/health`. Automatically suppresses connection errors during the 15-30 second warmup phase and silently defers to P2P swarm backup when unready.
+- **⚡ Atomic vLLM-Omni Readiness Health Check**:
+  Background polling tracks vLLM-Omni startup and model weight allocation via `http://127.0.0.1:8100/health`. Automatically suppresses connection errors during the 15-30 second warmup phase and silently defers to P2P swarm backup when unready.
 
 - **📦 Single-Container All-in-One Deployment**:
-  Runs cleanly inside a single Multi-Stage Docker container. The Go agent operates as **PID 1**, natively starting and managing Ray Head and vLLM processes without requiring `/var/run/docker.sock` mounts or host shell scripts.
+  Runs cleanly inside a single Multi-Stage Docker container. The Go agent operates as **PID 1**, natively starting and managing Ray Head and vLLM-Omni processes without requiring `/var/run/docker.sock` mounts or host shell scripts.
 
 - **🖥️ Dual Interface Support (Interactive TUI & Headless Mode)**:
   Features an interactive terminal UI powered by `tview` and `tcell`. Automatically detects non-TTY environments (such as headless Docker containers) and seamlessly falls back to background headless mode while keeping API endpoints operational.
@@ -153,7 +153,7 @@ flowchart TB
   Any node can opt into `server_mode.enabled` to additionally take on the standalone Central Server's role: a local SQLite peers/leaderboard database, GPU-based scoring, a central P/D dispatcher, and a hub-only dashboard. Multiple hubs can run at once — each independently converges to the same view over the existing GossipSub topic, so there is no single point of failure. See [`docs/HUB_MODE.md`](docs/HUB_MODE.md).
 
 - **🔀 Relay-Only Mode (contribute without a GPU)**:
-  Set `server_mode.relay_only: true` to contribute **network capacity instead of GPU capacity**. The node joins the swarm and provides the libp2p Circuit Relay service so NAT'd peers can reach each other, but never starts Ray/vLLM — **no GPU required**. It advertises `role: "relay"` so peers exclude it when dispatching inference, while its own gateway still forwards your requests to GPU-equipped peers. Because a circuit relay forwards the *encrypted* stream, other people's prompts never execute on — or become readable to — your machine. See [`docs/HUB_MODE.md`](docs/HUB_MODE.md).
+  Set `server_mode.relay_only: true` to contribute **network capacity instead of GPU capacity**. The node joins the swarm and provides the libp2p Circuit Relay service so NAT'd peers can reach each other, but never starts Ray/vLLM-Omni — **no GPU required**. It advertises `role: "relay"` so peers exclude it when dispatching inference, while its own gateway still forwards your requests to GPU-equipped peers. Because a circuit relay forwards the *encrypted* stream, other people's prompts never execute on — or become readable to — your machine. See [`docs/HUB_MODE.md`](docs/HUB_MODE.md).
 
 ---
 
@@ -166,8 +166,8 @@ flowchart TB
 | **[`config.go`](config.go)** / **[`config.json`](config.json)** | Config parser & active NIC auto-detector | [⚙️ Config Guide (`docs/CONFIG.md`)](docs/CONFIG.md) |
 | **[`proxy.go`](proxy.go)** | OpenAI API Gateway & Local-First proxy | [🔀 Gateway Proxy Guide (`docs/GATEWAY_PROXY.md`)](docs/GATEWAY_PROXY.md) |
 | **[`p2p.go`](p2p.go)** / **[`swarm.key.example`](swarm.key.example)** | libp2p network mesh & GossipSub swarm | [🌐 P2P Network & Key Guide (`docs/P2P_NETWORK.md`)](docs/P2P_NETWORK.md) |
-| **[`runner.go`](runner.go)** / **[`Dockerfile`](Dockerfile)** | Ray Head & vLLM process/container runner | [🏃 Process & Docker Guide (`docs/RUNNER_DOCKER.md`)](docs/RUNNER_DOCKER.md) |
-| **[`sys.go`](sys.go)** / **[`stats.json`](stats.json)** | Hardware metrics & vLLM Prometheus scraper | [📊 Telemetry & Metrics Guide (`docs/TELEMETRY_SYS.md`)](docs/TELEMETRY_SYS.md) |
+| **[`runner.go`](runner.go)** / **[`Dockerfile`](Dockerfile)** | Ray Head & vLLM-Omni process/container runner | [🏃 Process & Docker Guide (`docs/RUNNER_DOCKER.md`)](docs/RUNNER_DOCKER.md) |
+| **[`sys.go`](sys.go)** / **[`stats.json`](stats.json)** | Hardware metrics & vLLM-Omni Prometheus scraper | [📊 Telemetry & Metrics Guide (`docs/TELEMETRY_SYS.md`)](docs/TELEMETRY_SYS.md) |
 | **[`tui.go`](tui.go)** / **[`web.go`](web.go)** / **[`web-ui/`](web-ui)** | Interactive TUI console & Web Dashboard (Vue 3 + Vite + Tailwind) | [🖥️ User Interfaces Guide (`docs/DASHBOARD_UI.md`)](docs/DASHBOARD_UI.md) |
 | **`server_*.go`** (optional) | Hub mode: peer database, scoring, dispatcher, dashboard | [🛰️ Hub Mode Guide (`docs/HUB_MODE.md`)](docs/HUB_MODE.md) |
 | **`docs/test/`** | AIPerf 10k requests 10 x RTX A2000 test data | [📈 AIPerf Benchmark Results (`docs/test/BENCHMARK_RESULTS.md`)](docs/test/BENCHMARK_RESULTS.md) |
@@ -183,7 +183,7 @@ Available port mapping referenced across the system (`config.json`, `.env`, Pyth
 | :--- | :--- | :--- | :--- | :--- |
 | **`50006`** | HTTP | OpenAI API Gateway | `config.json` (`proxy_port`) | Client API entrypoint (`/v1/chat/completions`, `/v1/models`) |
 | **`50007`** | HTTP | Web UI Dashboard | `config.json` / `.env` (`CLIENT_WEB_PORT`) | Vue SPA + stats API; reveals a Cluster/Hub section (hash routes `/#/hub/*`) when `server_mode.enabled` |
-| **`8100`** | HTTP | vLLM Engine | `config.json` (`vllm.port`) | Local GPU vLLM inference server endpoint |
+| **`8100`** | HTTP | vLLM-Omni Engine | `config.json` (`vllm.port`) | Local GPU vLLM-Omni inference server endpoint |
 | **`8998`** | TCP/HTTP | Mooncake Engine | `config.json` (`mooncake_bootstrap_port`) | Mooncake KV Cache transfer control & negotiation port |
 | **`6389`** | TCP | Python Ray Cluster | Ray Head (`--port`) | Ray distributed execution head node port |
 | **`8275`** | HTTP | Python Ray Dashboard | Ray Head (`--dashboard-port`) | Ray cluster management dashboard |
@@ -198,7 +198,7 @@ Available port mapping referenced across the system (`config.json`, `.env`, Pyth
 management — so you do not have to follow the manual steps below unless you want to.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/main/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/vllm-to-omni/install.sh -o install.sh
 bash install.sh
 ```
 
@@ -210,7 +210,7 @@ It prompts for everything with sensible defaults (press Enter to accept):
 | Node role | Inference node, or **relay-only** (no GPU required) |
 | `swarm.key` | Paste an existing key to join a swarm, or leave blank to **generate a new one** |
 | Model | Any Hugging Face repo id, e.g. `Qwen/Qwen3-4B-AWQ` |
-| Ports | `50007` web, `50006` gateway, `8100` vLLM — or set your own |
+| Ports | `50007` web, `50006` gateway, `8100` vLLM-Omni — or set your own |
 
 Model management is available any time from the same script:
 
@@ -237,7 +237,7 @@ Install `git` on your system and clone the repository:
 sudo apt-get update && sudo apt-get install -y git git-lfs
 
 # Clone repository
-git clone https://github.com/lhu-csie-dclab/yuanyi.git
+git clone -b vllm-to-omni https://github.com/lhu-csie-dclab/yuanyi.git
 cd yuanyi
 ```
 
@@ -286,7 +286,7 @@ docker --version
 ```
 
 > [!NOTE]
-> **Built-in Package Version**: Pre-installed with official CUDA 13 Mooncake Transfer Engine version `mooncake-transfer-engine-cuda13==0.3.10.post2`.
+> **Built-in Package Version**: Pre-installed with official CUDA 13 Mooncake Transfer Engine `mooncake-transfer-engine-cuda13` >= 0.3.14, shipped in the `vllm/vllm-omni:v0.34.0` base image.
 
 ### 4. NVIDIA GPU Container Toolkit
 Ensure the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) is installed so Docker containers can access local GPU accelerators.
@@ -485,6 +485,7 @@ Mooncake transport settings in `mooncake.json` (`"protocol": "tcp"`):
 Yuanyi Client Agent is built upon and integrates with the following outstanding open-source projects and platforms:
 
 - **[vLLM](https://github.com/vllm-project/vllm)** - A high-throughput and memory-efficient inference and serving engine for LLMs.
+- **[vLLM-Omni](https://github.com/vllm-project/vllm-omni)** - Extends vLLM to speech, image, video and omni-modality models; the inference runtime of this project on Linux.
 - **[vllm-windows](https://github.com/SystemPanic/vllm-windows)** (SystemPanic/vllm-windows) - High-performance precompiled vLLM Windows runtime builds and environment compatibility support.
 - **[Mooncake](https://github.com/kvcache-ai/Mooncake)** - KVCache-centric Disaggregated Architecture for LLM Serving.
 - **[go-libp2p](https://github.com/libp2p/go-libp2p)** - Modular P2P networking library powering the decentralized mesh network.

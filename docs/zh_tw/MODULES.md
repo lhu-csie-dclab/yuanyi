@@ -13,7 +13,7 @@
 | **[`config.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/config.go)** | 設定解析與網卡偵測 | `ClientConfig`, `VLLMConfig` | [`docs/zh_tw/CONFIG.md`](CONFIG.md) |
 | **[`proxy.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/proxy.go)** | API 網關與代理分發器 | `LocalDispatcher`, `BackendInfo` | [`docs/zh_tw/GATEWAY_PROXY.md`](GATEWAY_PROXY.md) |
 | **[`p2p.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/p2p.go)** | libp2p 網路與 GossipSub | `NetworkNode`, `GPUInfo` | [`docs/zh_tw/P2P_NETWORK.md`](P2P_NETWORK.md) |
-| **[`runner.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/runner.go)** | Ray & vLLM 進程編排 | `Runner` | [`docs/zh_tw/RUNNER_DOCKER.md`](RUNNER_DOCKER.md) |
+| **[`runner.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/runner.go)** | Ray & vLLM-Omni 進程編排 | `Runner` | [`docs/zh_tw/RUNNER_DOCKER.md`](RUNNER_DOCKER.md) |
 | **[`sys.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/sys.go)** | 遙測爬蟲與 NVML 監控 | `SysMonitor`, `VLLMMetrics` | [`docs/zh_tw/TELEMETRY_SYS.md`](TELEMETRY_SYS.md) |
 | **[`tui.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/tui.go)** | 終端 TUI 面板 | `TUI`, `Stats` | [`docs/zh_tw/DASHBOARD_UI.md`](DASHBOARD_UI.md) |
 | **[`web.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/web.go)** | Web 監控儀表板 | `embed.FS` | [`docs/zh_tw/DASHBOARD_UI.md`](DASHBOARD_UI.md) |

@@ -137,14 +137,12 @@ INDIRECT RUNTIME DEPENDENCIES
 DOCKER BASE IMAGE ATTRIBUTION
 ================================================================================
 
-24. NVIDIA AI Dynamo vLLM Runtime (NVIDIA Software License)
-    Copyright (c) NVIDIA Corporation. All Rights Reserved.
-    Image: nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.2.1-cuda13
-    https://catalog.ngc.nvidia.com/orgs/nvidia/teams/ai-dynamo/containers/vllm-runtime
-    License: Subject to NVIDIA Software License Agreement and/or
-             NVIDIA AI Product License Agreement.
-    Note: This project's Dockerfile extends this base image. Users must
-    accept NVIDIA's license terms when pulling and using this image.
+24. vLLM-Omni container image (Apache License 2.0)
+    Copyright contributors to the vLLM-Omni project
+    Image: vllm/vllm-omni:v0.34.0
+    https://hub.docker.com/r/vllm/vllm-omni
+    Note: This project's Dockerfiles extend this base image. It also contains
+    NVIDIA CUDA components, which are subject to NVIDIA's own license terms.
 
 ================================================================================
 BENCHMARK TOOLING
@@ -159,18 +157,18 @@ BENCHMARK TOOLING
 RELATED UPSTREAM PROJECTS (not embedded, invoked at runtime)
 ================================================================================
 
-26. vLLM (Apache License 2.0)
+26. vLLM and vLLM-Omni (Apache License 2.0)
     Copyright (c) 2023 vLLM Team & Contributors
     https://github.com/vllm-project/vllm
+    https://github.com/vllm-project/vllm-omni
     Note: Invoked as a subprocess inside the Docker runtime container.
-    This project does not distribute, modify, or statically link vLLM code.
+    This project does not distribute, modify, or statically link vLLM or vLLM-Omni code.
 
 27. Mooncake Transfer Engine (Apache License 2.0)
     Copyright (c) KVCache.AI Team
     https://github.com/kvcache-ai/Mooncake
-    Note: Installed as a Python package inside the Docker runtime container.
+    Note: Shipped as a Python package inside the vLLM-Omni base image.
     This project does not distribute, modify, or statically link Mooncake code.
-    Built-in version: mooncake-transfer-engine-cuda13==0.3.10.post2
 
 28. Ray (Apache License 2.0)
     Copyright (c) 2017 Anyscale Inc. & Ray Authors
