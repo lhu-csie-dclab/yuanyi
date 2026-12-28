@@ -7,7 +7,7 @@
 # Handles install, uninstall, and model management (download / switch / delete)
 # from a single menu. Run with no arguments for the menu, or --help for flags.
 #
-#   curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/main/install.sh -o install.sh
+#   curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/vllm-to-omni/install.sh -o install.sh
 #   bash install.sh
 #
 # Add --example (or -y / --yes) anywhere in the arguments to skip every interactive prompt
@@ -40,6 +40,8 @@ for _i in "${!_args[@]}"; do
 done
 
 REPO_URL="https://github.com/lhu-csie-dclab/yuanyi.git"
+# main still ships the plain-vLLM runtime. Change this to main once vllm-to-omni is merged.
+REPO_BRANCH="vllm-to-omni"
 
 # Defaults. Every one of these can be overridden interactively during install.
 DEFAULT_MODEL="Qwen/Qwen3-4B-AWQ"
@@ -297,7 +299,7 @@ generate_swarm_key() {
   fi
   printf '/key/swarm/psk/1.0.0/\n/base16/\n%s\n' "$hex" > "$dest"
   # 644, not 600: this file is bind-mounted into the container, which runs as uid 1000
-  # (dynamo) rather than root. At 600 the agent cannot read it and exits with
+  # rather than root. At 600 the agent cannot read it and exits with
   # "failed to open swarm.key: permission denied" in a restart loop.
   chmod 644 "$dest"
 }
@@ -659,6 +661,23 @@ preflight_container_name() {
   die "Stopping before the build, which would fail on the name conflict."
 }
 
+# Moves an existing install to $REPO_BRANCH, including installs cloned from main, which a
+# plain "git pull" would leave on the old runtime. config.json is tracked but edited per
+# node, so it is set aside during the switch and put back. Any other local edit makes git
+# refuse, and we stop rather than silently rebuild the old runtime.
+update_checkout() {
+  local saved="$INSTALL_DIR/config.json.before-update" rc=0
+  [ -f "$INSTALL_DIR/config.json" ] && cp -p "$INSTALL_DIR/config.json" "$saved"
+  (
+    cd "$INSTALL_DIR" &&
+      git fetch --depth 1 origin "$REPO_BRANCH" &&
+      git checkout -q -- config.json &&
+      git checkout -q -B "$REPO_BRANCH" FETCH_HEAD
+  ) || rc=$?
+  [ -f "$saved" ] && mv "$saved" "$INSTALL_DIR/config.json"
+  [ "$rc" -eq 0 ] || die "Could not switch $INSTALL_DIR to $REPO_BRANCH. Check the network and undo local changes there (see 'git status'), then re-run."
+}
+
 do_install() {
   heading "Install Yuanyi Client Agent"
   check_prereqs || return 1
@@ -674,13 +693,13 @@ do_install() {
       # and leaves it alone) -- config.json is NOT: write_config below always rewrites it.
       # Whether to actually overwrite is asked explicitly, later, right before that happens.
       confirm_default_yes "Update it in place (swarm.key is preserved; you'll be asked separately about config.json)?" || return 0
-      ( cd "$INSTALL_DIR" && git pull --ff-only ) || warn "git pull failed; continuing with the existing checkout."
+      update_checkout
     else
       die "$INSTALL_DIR exists and is not empty, and is not an installation. Choose another path."
     fi
   else
     info "Cloning $REPO_URL"
-    git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
+    git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$INSTALL_DIR"
   fi
 
   # Check for a name clash with another node as soon as docker-compose.yml exists, i.e.
@@ -787,7 +806,7 @@ do_install() {
   # the old identity. Pre-touch them as empty regular files so the bind mount attaches
   # to something the app can actually open for writing.
   touch "$INSTALL_DIR/identity.key" "$INSTALL_DIR/stats.json" "$INSTALL_DIR/peers.db"
-  # The container runs as a non-root uid (dynamo, uid 1000) that does not own these
+  # The container runs as a non-root uid (1000) that does not own these
   # host-created files, so without group/other write bits the app's own write attempt
   # fails with a permission error -- silently, since loadOrGenerateIdentity() and the
   # stats/db writers don't check os.WriteFile's return value. World-writable is fine
