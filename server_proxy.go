@@ -467,17 +467,20 @@ func cloneRequest(src map[string]interface{}) map[string]interface{} {
 	return dst
 }
 
-// modelsHandler serves a static OpenAI-compatible /v1/models listing.
-func modelsHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"object": "list",
-		"data": []map[string]interface{}{
-			{"id": "Qwen/Qwen3-4B-AWQ", "object": "model", "created": time.Now().Unix(), "owned_by": "yuanyi"},
-			{"id": "yuanyi-default", "object": "model", "created": time.Now().Unix(), "owned_by": "yuanyi"},
-		},
-	})
+// newModelsHandler serves the OpenAI-compatible /v1/models listing. It advertises config.json's
+// vllm.model_name, the same value runner.go passes to vLLM as --served-model-name, so a name
+// taken from this listing is one the local engine actually accepts in a request's "model" field.
+func newModelsHandler(app *App) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"object": "list",
+			"data": []map[string]interface{}{
+				{"id": app.Config.VLLM.ModelName, "object": "model", "created": time.Now().Unix(), "owned_by": "yuanyi"},
+			},
+		})
+	}
 }
 
 // StartServerDispatch starts the hub central P/D dispatch service on server_mode.proxy_port.
@@ -497,6 +500,7 @@ func StartServerDispatch(app *App, h host.Host) {
 	RegisterHubRoutes(hubMux, app)
 	app.HubMux = hubMux
 	mux.Handle("/hub/", hubMux)
+	modelsHandler := newModelsHandler(app)
 	mux.HandleFunc("/v1/models", modelsHandler)
 	mux.HandleFunc("/v1/models/", modelsHandler)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {

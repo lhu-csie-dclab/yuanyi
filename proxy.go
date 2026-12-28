@@ -830,17 +830,7 @@ func StartLocalDispatcher(app *App, h host.Host) {
 	mux.HandleFunc("/mooncake_kv/", dispatcher.handleKVTunnel)
 
 	// 模型清單 Handler (相容 OpenAI GET /v1/models)
-	modelsHandler := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"object": "list",
-			"data": []map[string]interface{}{
-				{"id": "Qwen/Qwen3-4B-AWQ", "object": "model", "created": time.Now().Unix(), "owned_by": "yuanyi"},
-				{"id": "yuanyi-default", "object": "model", "created": time.Now().Unix(), "owned_by": "yuanyi"},
-			},
-		})
-	}
+	modelsHandler := newModelsHandler(app)
 	mux.HandleFunc("/v1/models", modelsHandler)
 	mux.HandleFunc("/v1/models/", modelsHandler)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
