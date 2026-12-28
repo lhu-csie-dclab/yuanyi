@@ -1,0 +1,66 @@
+# vLLM → vLLM-Omni 變更紀錄
+
+- 分支：`vllm-to-omni`，自 `main` 的 `995bd1a` 分出
+- 版本：vLLM-Omni 0.34.0（映像 `vllm/vllm-omni:v0.34.0`）
+- 原則：只替換引擎。既有的數值、連接埠、參數、路徑、下載設定與優化措施都不動，例外只有下表的 omni 必要改動。
+- Windows：上游不支援 vLLM-Omni，因此 Windows 相關檔案全部維持原樣。
+
+## 1. Omni 必要改動
+
+| 檔案 | 改動 | 不改會怎樣 |
+| :--- | :--- | :--- |
+| `Dockerfile`、`Dockerfile.vllm` | 基底映像由 `nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.2.1-cuda13` 換成 `vllm/vllm-omni:v0.34.0` | 仍是一般版 vLLM |
+| 同上 | 不再安裝 `mooncake-transfer-engine-cuda13==0.3.10.post2` | 會把新映像內建的 Mooncake（>= 0.3.14）降版 |
+| 同上 | Ray 只裝 `ray[default]`，拿掉 `adag` | `adag` 會裝 `cupy-cuda12x`，與映像的 `cupy-cuda13x` 衝突 |
+| 同上 | `pip install` 改為 `uv pip install --system` | 配合新映像的安裝方式 |
+| `Dockerfile` | 新增 uid 1000 使用者並以它執行 | 新映像預設 root，而 `docker-compose.yml` 移除了所有 capability，會無法寫入掛載的 `config.json`。舊映像本來就是 uid 1000 |
+| `runner.go` | 執行檔由 `/opt/dynamo/venv/bin/{vllm,ray}` 改為 PATH 上的 `vllm-omni`、`ray` | 新映像沒有 `/opt/dynamo`，無法啟動 |
+| `engine_args.go`（新檔）、`config.go`、`config.json` | 新增 `omni_mode`（預設 `auto`）與選填的 `deploy_config`，決定是否加上 `--omni` | 語音／圖片／影片／omni 模型必須有 `--omni`，文字模型加了則會被拒絕啟動 |
+| `sys.go` | KV Cache 指標改讀 `vllm:kv_cache_usage_perc`，舊名仍相容；`--omni` 時請求與 token 只計 stage 0 | 儀表板的 KV 使用率會一直是 0，`--omni` 時 token 會重複計算 |
+| `install.sh` | 複製與更新時指定 `vllm-to-omni` 分支；更新時保留本機的 `config.json` | 會裝到 `main` 上的一般版 vLLM |
+
+## 2. 啟動參數
+
+文字模型（例如預設的 `Qwen3-4B-AWQ`）只換執行檔，參數、順序、數值與環境變數都和原本相同：
+
+```
+原本：/opt/dynamo/venv/bin/vllm serve <model> <原有參數>
+現在：vllm-omni serve <model> <原有參數>
+```
+
+語音／圖片／影片／omni 模型：
+
+```
+vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deploy-config <yaml>]
+```
+
+這類模型由多個 stage 組成，顯存、TP、dtype、上下文長度由各 stage 的 deploy YAML 控制，所以不帶單引擎的參數，也不帶 Mooncake 的 `--kv-transfer-config`（omni 的 P/D 分離上游仍屬實驗性）。
+
+## 3. 只改名稱或說明的檔案
+
+- `docker-compose.yml`：一行註解。
+- `NOTICE`：基底映像、vLLM-Omni 與 Mooncake 的授權說明。
+- `README.md`、`README_zh-TW.md`、`README_zh-CN.md`，以及 `docs/` 下三種語言的說明：引擎名稱、版本、Dockerfile 範例、安裝指令的分支。
+- `docs/**/test/BENCHMARK_RESULTS.md`、`MULTI_NODE_CLONE_TEST.md`：加註是在舊環境測得，數據未動。
+
+`engine_args_test.go` 是新增的單元測試，鎖定文字模型的參數與原本一致。
+
+## 4. 檢查過、不需改動的檔案
+
+- Windows：`install.ps1`、`start_vllm.ps1`、`stop_vllm.ps1`、`status_vllm.ps1`、`serve_api.py`、`process_windows.go`、`docs/install/windows/`、`docs/test/WINDOWS_NATIVE_TEST.md`，以及 README 的 Windows 段落。
+- 其餘 Go 程式（P2P、閘道、Hub、資料庫、TUI、網頁伺服器）、`web-ui/`、`mooncake.json`、`.github/`：只透過 HTTP 與引擎溝通，或與引擎無關。
+
+## 5. 驗證狀態
+
+- 已通過：Linux 與 Windows 編譯、`go vet`、單元測試、`bash -n install.sh`；用模擬引擎確認啟動參數、閘道轉發與指標讀取；用真正的 vLLM-Omni 0.34.0 參數解析器確認參數可被接受；安裝腳本由 `main` 切換到本分支。
+- 尚未進行：實際建置 Docker 映像、GPU 推論測試。
+
+## 6. 原本就存在、本次未處理的問題
+
+- `kv_role` 說明中的 `kv_prefill`、`kv_decode` 會被引擎拒絕，它只接受 `kv_producer`、`kv_consumer`、`kv_both`。預設的 `kv_both` 正常。
+- P/D 分離請求帶的 `mooncake_peer`、`mooncake_engine` 欄位不是上游支援的格式，KV 不會真的跨節點傳輸，decode 節點會重新計算。
+- `ATTENTION_BACKEND`、`PLACEMENT_GROUP_BUNDLE_STRATEGY`、`VLLM_USE_V1` 環境變數在 0.34.0 沒有作用，仍照原樣傳入。
+
+## 7. 合併回 `main` 時
+
+`install.sh` 的 `REPO_BRANCH` 與檔頭網址，以及 README、`docs/install/` 內的安裝指令，要從 `vllm-to-omni` 改回 `main`。
