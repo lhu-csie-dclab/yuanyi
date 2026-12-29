@@ -828,6 +828,7 @@ func StartLocalDispatcher(app *App, h host.Host) {
 	mux.HandleFunc("/v1/chat/completions", dispatcher.handleProxyRequest)
 	mux.HandleFunc("/v1/chat/completions/", dispatcher.handleProxyRequest)
 	mux.HandleFunc("/mooncake_kv/", dispatcher.handleKVTunnel)
+	registerMediaRoutes(mux, app, localMediaTransport{app}) // 影片、語音、圖片：只由本機引擎處理
 
 	// 模型清單 Handler (相容 OpenAI GET /v1/models)
 	modelsHandler := newModelsHandler(app)

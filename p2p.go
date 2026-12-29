@@ -478,7 +478,8 @@ func (n *NetworkNode) setupStreams() {
 		// Only inference counts: the same tunnel also carries Mooncake KV-transfer bootstrap
 		// calls (allowlisted on MooncakeBootstrapPort above), which are internal cache
 		// plumbing rather than API requests, and vLLM's own /health and /v1/models probes.
-		isInference := targetPort == uint16(n.app.Config.VLLM.Port) && strings.Contains(req.URL.Path, "/completions")
+		isInference := targetPort == uint16(n.app.Config.VLLM.Port) && (strings.Contains(req.URL.Path, "/completions") ||
+			(req.Method == http.MethodPost && isMediaPath(req.URL.Path)))
 		if isInference {
 			n.app.TUI.UpdateStats(func(st *Stats) {
 				st.requests++
@@ -487,6 +488,9 @@ func (n *NetworkNode) setupStreams() {
 		}
 
 		client := &http.Client{Timeout: 60 * time.Second}
+		if isMediaPath(req.URL.Path) {
+			client.Timeout = mediaTunnelTimeout // 影片生成與下載常超過 60 秒
+		}
 		resp, err := client.Do(req)
 		if err != nil {
 			if isInference {
