@@ -575,7 +575,8 @@ write_config() {
   "proxy_port": $PROXY_PORT,
   "p2p": {
     "server_address": "$BOOTSTRAP",
-    "server_addresses": []
+    "server_addresses": [],
+    "booster_require_id": false
   },
   "docker": {
     "container_name": "vllm_node",
@@ -709,7 +710,7 @@ do_install() {
 
   # --- network -------------------------------------------------------------
   echo
-  BOOTSTRAP="$(ask "Bootstrap peer multiaddress (blank = start a new swarm)" "$DEFAULT_BOOTSTRAP")"
+  BOOTSTRAP="$(ask "Bootstrap peer, host:port or multiaddress, /p2p/<PeerID> optional (blank = start a new swarm)" "$DEFAULT_BOOTSTRAP")"
   local detected; detected="$(ip -o -4 route show to default 2>/dev/null | awk '{print $5}' | head -1)"
   IFACE="$(ask "Network interface" "${detected:-eth0}")"
 

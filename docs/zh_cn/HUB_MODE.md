@@ -131,7 +131,7 @@ Hub 节点也可以配置成空种子列表，这种情况下它就是其他节�
 
 | 字段 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `p2p.server_addresses` | `[]` | Bootstrap/Hub 种子节点列表（推荐写法）。 |
+| `p2p.server_addresses` | `[]` | Bootstrap/Hub 种子节点列表（推荐写法），PeerID 可省略，见 [`CONFIG.md`](CONFIG.md)。 |
 | `server_mode.enabled` | `false` | 是否为这个节点开启 Hub 模式。 |
 | `server_mode.relay_only` | `false` | 改为贡献中继而非 GPU 推理：不启动本机 vLLM，并广播 `role: "relay"` 让其他节点不要派工作过来。会自动隐含 `enabled`。 |
 | `server_mode.p2p_port` | `50004` | 固定 libp2p 监听端口，供其他节点拨入。 |

@@ -6,12 +6,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
+	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/pnet"
 )
 
@@ -63,9 +65,9 @@ func TestSeedHostname(t *testing.T) {
 	}
 }
 
-func testHost(t *testing.T, key byte, listen string) host.Host {
+func testHost(t *testing.T, key byte, listen string, opts ...libp2p.Option) host.Host {
 	t.Helper()
-	h, err := libp2p.New(libp2p.PrivateNetwork(testPSK(key)), libp2p.ListenAddrStrings(listen))
+	h, err := libp2p.New(append(opts, libp2p.PrivateNetwork(testPSK(key)), libp2p.ListenAddrStrings(listen))...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,12 +83,13 @@ func testNode(t *testing.T, key byte, seed string) *NetworkNode {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &NetworkNode{
-		app:   &App{TUI: &TUI{maxLogLine: 300}},
-		host:  testHost(t, key, "/ip4/127.0.0.1/tcp/0"),
+	n := &NetworkNode{
+		app:   &App{TUI: &TUI{maxLogLine: 300}, Config: &ClientConfig{}},
 		psk:   testPSK(key),
 		seeds: seeds,
 	}
+	n.host = testHost(t, key, "/ip4/127.0.0.1/tcp/0", libp2p.ConnectionGater(seedGater{n}))
+	return n
 }
 
 func TestConnectSeed(t *testing.T) {
@@ -171,5 +174,51 @@ func TestConnectSeedIsSelf(t *testing.T) {
 	}
 	if connected, err := n.connectSeed(context.Background(), s); connected || err != nil {
 		t.Fatalf("connectSeed(self) = %v, %v; want a no-op", connected, err)
+	}
+}
+
+// The switch lives on the booster and has to hold for every route to it, including for nodes
+// that were already connected when it was turned on.
+func TestBoosterRequireID(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	booster := testNode(t, 1, "")
+	booster.host.SetStreamHandler(SeedPolicyProtocolID, booster.serveSeedPolicy)
+	id := booster.host.ID()
+	info := peer.AddrInfo{ID: id, Addrs: booster.host.Addrs()}
+	addr := booster.host.Addrs()[0].String()
+	open := testNode(t, 1, addr)
+	pinned := testNode(t, 1, addr+"/p2p/"+id.String())
+	isConnected := func(n *NetworkNode) bool { return n.host.Network().Connectedness(id) == network.Connected }
+
+	for _, n := range []*NetworkNode{open, pinned} {
+		if ok, err := n.connectSeed(ctx, n.seeds[0]); !ok || err != nil {
+			t.Fatalf("switch off: connectSeed = %v, %v", ok, err)
+		}
+	}
+
+	booster.app.Config.P2P.BoosterRequireID = true
+	for i := 0; i < 2; i++ { // first on the existing connection, then on a fresh attempt
+		if _, err := open.connectSeed(ctx, open.seeds[0]); !errors.Is(err, errSeedRequiresID) {
+			t.Fatalf("switch on, without id: err = %v", err)
+		}
+		if isConnected(open) || len(open.knownSeeds()) != 0 {
+			t.Fatal("node without id still uses the booster")
+		}
+	}
+	if err := open.host.Connect(ctx, info); err == nil {
+		t.Fatal("refused node could still dial the booster by another route")
+	}
+	if err := booster.host.Connect(ctx, peer.AddrInfo{ID: open.host.ID(), Addrs: open.host.Addrs()}); err == nil && isConnected(open) {
+		t.Fatal("refused node accepted a connection from the booster")
+	}
+	if _, err := pinned.connectSeed(ctx, pinned.seeds[0]); err != nil || !isConnected(pinned) {
+		t.Fatalf("switch on, with id: connected = %v, err = %v", isConnected(pinned), err)
+	}
+
+	booster.app.Config.P2P.BoosterRequireID = false
+	if ok, err := open.connectSeed(ctx, open.seeds[0]); !ok || err != nil {
+		t.Fatalf("switch off again: connectSeed = %v, %v", ok, err)
 	}
 }

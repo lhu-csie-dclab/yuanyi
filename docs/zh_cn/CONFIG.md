@@ -26,6 +26,25 @@
 
 ---
 
+## 🚪 Booster 地址：PeerID 可填可不填
+
+`p2p.server_address` 与 `p2p.server_addresses` 的每一项都可以用两种写法：
+
+| 写法 | 示例 | 会接受谁 |
+| :--- | :--- | :--- |
+| 不填 PeerID | `192.168.1.10:50004` 或 `/ip4/192.168.1.10/tcp/50004` | 在该地址响应、且 `swarm.key` 相同的任何节点，PeerID 会自动查出。 |
+| 有填 PeerID | `192.168.1.10:50004/p2p/12D3KooW...` 或 `/dns4/主机/tcp/50004/p2p/12D3KooW...` | 只接受该节点。 |
+
+Booster 可以在自己的 `config.json` 把 `p2p.booster_require_id` 设为 `true`（默认 `false`）并重新启动，
+强制使用第二种写法。之后只填主机和端口的节点会被拒绝，并在日志中说明需要 PeerID。Booster 启动时会在
+日志打印要提供给对方的后缀。
+
+> [!IMPORTANT]
+> `booster_require_id` 不是安全边界。这项规则由连接方的程序遵守，被修改过的程序可以忽略它，而且
+> Swarm 里每个成员都看得到彼此的 PeerID。真正挡住外人的是 `swarm.key`。
+
+---
+
 ## 📡 对外可达性（`announce_addr` / `behind_nat`）
 
 这两个选项用来告诉节点“外界能不能连到我”。**普通节点两个都不用设**，留空即可自动检测。
