@@ -131,8 +131,10 @@ type ServerModeConfig struct {
 	// Enabling this implies Enabled, since relaying and hub duties share the same host
 	// configuration. LoadOrCreateConfig sets Enabled automatically.
 	RelayOnly bool `json:"relay_only"`
-	P2PPort   int  `json:"p2p_port"`
-	ProxyPort int  `json:"proxy_port"`
+	// P2PPort is the libp2p listen port. Unlike the rest of this section it applies to every
+	// node, hub or not, so that any node can serve as a booster at a predictable port.
+	P2PPort   int `json:"p2p_port"`
+	ProxyPort int `json:"proxy_port"`
 	// ExposeGateway controls whether ProxyPort's central OpenAI-compatible gateway
 	// (/v1/chat/completions etc, dispatched using the full swarm-wide P/D split rather than a
 	// single node's gossip-known-peers view) binds to all interfaces or localhost only.
