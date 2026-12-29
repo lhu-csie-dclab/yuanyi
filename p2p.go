@@ -580,7 +580,7 @@ type streamResponseWriter struct {
 	code   int
 }
 
-func (w *streamResponseWriter) Header() http.Header       { return w.header }
+func (w *streamResponseWriter) Header() http.Header { return w.header }
 func (w *streamResponseWriter) Write(b []byte) (int, error) {
 	if w.code == 0 {
 		w.code = http.StatusOK
@@ -1019,12 +1019,12 @@ func (n *NetworkNode) gossipPublisher(ctx context.Context, topic *pubsub.Topic) 
 			}
 
 			info := GPUInfo{
-				NodeID:        n.host.ID().String(),
-				Addr:          addr,
-				Role:          role,
-				Status:        "idle",
-				Timestamp:     time.Now().Unix(),
-				Summary:       summary,
+				NodeID:    n.host.ID().String(),
+				Addr:      addr,
+				Role:      role,
+				Status:    "idle",
+				Timestamp: time.Now().Unix(),
+				Summary:   summary,
 				// A plain, directly-dialable host:port -- not a URL with an embedded path --
 				// because this value is handed straight to vLLM's own Mooncake KV-transfer
 				// connector (as "mooncake_peer" in proxy.go's P/D-separated dispatch), an
