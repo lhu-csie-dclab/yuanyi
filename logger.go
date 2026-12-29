@@ -71,4 +71,4 @@ func (h *tuiSlogHandler) Handle(_ context.Context, r slog.Record) error {
 }
 
 func (h *tuiSlogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h *tuiSlogHandler) WithGroup(string) slog.Handler       { return h }
+func (h *tuiSlogHandler) WithGroup(string) slog.Handler      { return h }
