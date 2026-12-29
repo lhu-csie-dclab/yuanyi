@@ -29,7 +29,8 @@ This document provides a detailed reference for configuration handling in the Yu
   "proxy_port": 50006,
   "p2p": {
     "server_address": "/dns4/host1.niveec.com/tcp/50004/p2p/12D3KooWBaeTNHHUc1RAePLbYJWvxy9xJXBVyYyW5aEY5hNWfzAh",
-    "server_addresses": []
+    "server_addresses": [],
+    "booster_require_id": false
   },
   "docker": {
     "container_name": "vllm_node",
@@ -73,8 +74,9 @@ required — see [Reachability](#-reachability-announce_addr--behind_nat).
 | :--- | :--- | :--- | :--- |
 | `web_port` | `50007` | Integer | HTTP port for Web Monitoring Dashboard console & APIs. |
 | `proxy_port` | `50006` | Integer | HTTP port for OpenAI-compatible API Gateway. |
-| `p2p.server_address` | Multiaddr | String | Single bootstrap seed multiaddress (legacy field, still read as a fallback). |
-| `p2p.server_addresses` | `[]` | String[] | Preferred list of bootstrap/hub seed multiaddresses; any one reachable entry is enough to join the mesh. |
+| `p2p.server_address` | Multiaddr | String | Single bootstrap seed (booster) address (legacy field, still read as a fallback). See [Booster addresses](#-booster-addresses-with-or-without-a-peerid). |
+| `p2p.server_addresses` | `[]` | String[] | Preferred list of bootstrap/hub seed addresses; any one reachable entry is enough to join the mesh. |
+| `p2p.booster_require_id` | `false` | Boolean | Set on the booster. `true` turns away nodes that did not configure its PeerID. See [Booster addresses](#-booster-addresses-with-or-without-a-peerid). |
 | `p2p.announce_addr` | *(unset)* | String | The address other nodes should use to reach **this** node, e.g. `/dns4/relay.example.com/tcp/50004`. **Required when running your own relay behind Docker or port-forwarding** — see [Reachability](#-reachability-announce_addr--behind_nat). |
 | `p2p.behind_nat` | *(auto)* | Boolean | Declares this node cannot be dialed from outside its network. Omit it: auto-detection is correct for almost everyone. See [Reachability](#-reachability-announce_addr--behind_nat). |
 | `vllm.port` | `8100` | Integer | Local vLLM engine HTTP endpoint. |
@@ -83,6 +85,26 @@ required — see [Reachability](#-reachability-announce_addr--behind_nat).
 | `vllm.kv_role` | `"kv_both"` | String | P/D disaggregation role: `"kv_prefill"`, `"kv_decode"`, or `"kv_both"`. |
 | `vllm.mooncake_bootstrap_port` | `8998` | Integer | Mooncake KV Cache transfer control port. |
 | `server_mode.enabled` | `false` | Boolean | Opts this node into hub mode (merged Central Server responsibilities). See [`HUB_MODE.md`](HUB_MODE.md) for the full `server_mode.*` reference. |
+
+---
+
+## 🚪 Booster addresses: with or without a PeerID
+
+`p2p.server_address` and each entry of `p2p.server_addresses` can be written either way:
+
+| Form | Example | Who is accepted |
+| :--- | :--- | :--- |
+| Without PeerID | `192.168.1.10:50004` or `/ip4/192.168.1.10/tcp/50004` | Whichever node with the same `swarm.key` answers there. Its PeerID is looked up automatically. |
+| With PeerID | `192.168.1.10:50004/p2p/12D3KooW...` or `/dns4/host/tcp/50004/p2p/12D3KooW...` | Only that exact node. |
+
+A booster can insist on the second form by setting `p2p.booster_require_id` to `true` in its own
+`config.json` and restarting. Nodes that only have its host and port are then refused, and log
+that the PeerID is required. The booster prints the suffix to hand out in its log at startup.
+
+> [!IMPORTANT]
+> `booster_require_id` is not a security boundary. The connecting node is the one that honours
+> it, so a modified client can ignore it, and PeerIDs are visible to every member of the swarm.
+> `swarm.key` is what keeps outsiders out.
 
 ---
 

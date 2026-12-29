@@ -563,7 +563,8 @@ CLIENT_WEB_PORT=$($Cfg.WebPort)
   "proxy_port": $($Cfg.ProxyPort),
   "p2p": {
     "server_address": "$($Cfg.Bootstrap)",
-    "server_addresses": []
+    "server_addresses": [],
+    "booster_require_id": false
   },
   "docker": {
     "container_name": "vllm_node",
@@ -653,7 +654,7 @@ function Do-Install {
     Setup-SwarmKey $installDir
 
     Write-Host ""
-    $bootstrap = Ask "Bootstrap peer multiaddress (blank = start a new swarm)" $DefaultBootstrap
+    $bootstrap = Ask "Bootstrap peer, host:port or multiaddress, /p2p/<PeerID> optional (blank = start a new swarm)" $DefaultBootstrap
     $iface = Ask "Network interface name (for NCCL/GLOO)" "eth0"
 
     Write-Host ""

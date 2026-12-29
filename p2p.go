@@ -242,6 +242,7 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 		// a cosmetic display field; THIS is what actually governs dialability. See
 		// filterAdvertisedAddrs for the filtering logic (shared with selectBestAddr).
 		libp2p.AddrsFactory(addrsFactory),
+		libp2p.ConnectionGater(seedGater{n}),
 	}
 
 	if announce != nil && n.app.Config.P2P.BehindNAT != nil && *n.app.Config.P2P.BehindNAT {
@@ -340,6 +341,9 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 	}
 
 	n.app.TUI.AddLog("[INFO]", fmt.Sprintf("P2P Node started successfully, ID: %s", h.ID()))
+	if n.app.Config.P2P.BoosterRequireID {
+		n.app.TUI.AddLog("[INFO]", fmt.Sprintf("booster_require_id is on: nodes using this one as their booster must append /p2p/%s", h.ID()))
+	}
 
 	kademlia, err := dht.New(ctx, h, dht.Mode(dht.ModeServer))
 	if err != nil {
@@ -376,6 +380,8 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 }
 
 func (n *NetworkNode) setupStreams() {
+	n.host.SetStreamHandler(SeedPolicyProtocolID, n.serveSeedPolicy)
+
 	n.host.SetStreamHandler(GPUProtocolID, func(s network.Stream) {
 		defer s.Close()
 		buf := make([]byte, 1024)

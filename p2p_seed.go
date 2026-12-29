@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -15,12 +16,16 @@ import (
 	"time"
 
 	"github.com/libp2p/go-libp2p"
+	"github.com/libp2p/go-libp2p/core/control"
 	"github.com/libp2p/go-libp2p/core/crypto"
+	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/pnet"
+	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/libp2p/go-libp2p/core/sec"
 	"github.com/multiformats/go-multiaddr"
+	"github.com/multiformats/go-multistream"
 )
 
 // seedDialTimeout bounds one attempt at learning the PeerID of (or reconnecting to) a seed.
@@ -38,6 +43,9 @@ type seedPeer struct {
 
 	mu   sync.RWMutex
 	info peer.AddrInfo // info.ID is empty until an unpinned seed has been reached once
+
+	// refused is the ID of an unpinned seed that turned this node away (BoosterRequireID).
+	refused peer.ID
 }
 
 // addrInfo returns the seed's dialable identity, or false if its PeerID is not known yet.
@@ -50,7 +58,7 @@ func (s *seedPeer) addrInfo() (peer.AddrInfo, bool) {
 func (s *seedPeer) setID(id peer.ID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.info.ID = id
+	s.info.ID, s.refused = id, ""
 }
 
 // parseSeed accepts every way of writing a seed, each with or without a /p2p/<PeerID> suffix:
@@ -141,17 +149,20 @@ func seedHostname(raw string) string {
 	return ""
 }
 
-// learnPeerID asks whoever answers at info.Addrs for its PeerID.
+// learnPeerID asks whoever answers at info.Addrs for its PeerID, and whether it accepts being
+// used as a seed without that ID having been configured (errSeedRequiresID if not; the ID is
+// returned in that case too). self is this node's own ID, or empty before its host exists.
 //
 // libp2p refuses to dial without an expected PeerID, so this dials expecting a throwaway one:
 // the handshake then fails with a mismatch error that carries the remote's actual ID. The
 // PSK layer sits underneath that handshake, so a node with a different swarm.key never gets
-// far enough to report anything. The ID is only a claim at this point; the caller's real
-// connection, made with it, is what authenticates it.
+// far enough to report anything. The ID is only a claim at that point; connecting with it is
+// what authenticates it.
 //
-// A short-lived host keeps the throwaway ID out of the node's own peerstore, and lets this run
-// before the node's host exists (AutoRelay wants its relays as early as possible).
-func learnPeerID(ctx context.Context, psk pnet.PSK, info peer.AddrInfo) (peer.ID, error) {
+// A short-lived host does all this so that the node itself, with its gossip and DHT, never
+// touches a seed that would refuse it, and so that it can run before the node's own host
+// exists (AutoRelay wants its relays as early as possible).
+func learnPeerID(ctx context.Context, psk pnet.PSK, info peer.AddrInfo, self peer.ID) (peer.ID, error) {
 	key, _, err := crypto.GenerateEd25519Key(rand.Reader)
 	if err != nil {
 		return "", err
@@ -169,13 +180,21 @@ func learnPeerID(ctx context.Context, psk pnet.PSK, info peer.AddrInfo) (peer.ID
 
 	err = h.Connect(ctx, peer.AddrInfo{ID: throwaway, Addrs: info.Addrs})
 	var mismatch sec.ErrPeerIDMismatch
-	if errors.As(err, &mismatch) {
-		return mismatch.Actual, nil
+	if !errors.As(err, &mismatch) {
+		if err == nil {
+			err = errors.New("remote accepted a throwaway PeerID")
+		}
+		return "", err
 	}
-	if err == nil {
-		err = errors.New("remote accepted a throwaway PeerID")
+
+	id := mismatch.Actual
+	if id == self {
+		return id, nil
 	}
-	return "", err
+	if err := h.Connect(ctx, peer.AddrInfo{ID: id, Addrs: info.Addrs}); err != nil {
+		return "", err
+	}
+	return id, checkSeedPolicy(ctx, h, id)
 }
 
 // learnSeedIDs resolves every seed configured without a PeerID, in parallel. Failures are only
@@ -193,21 +212,33 @@ func (n *NetworkNode) learnSeedIDs(ctx context.Context) {
 		go func() {
 			defer wg.Done()
 			if err := n.learnSeedID(ctx, s); err != nil {
-				n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Could not reach Bootstrap node %s yet, will keep retrying: %v", s.raw, err))
+				n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Could not use Bootstrap node %s yet, will keep retrying: %v", s.raw, err))
 			}
 		}()
 	}
 	wg.Wait()
 }
 
+// learnSeedID learns or refreshes the PeerID of an unpinned seed.
 func (n *NetworkNode) learnSeedID(ctx context.Context, s *seedPeer) error {
-	info, _ := s.addrInfo()
-	id, err := learnPeerID(ctx, n.psk, info)
+	var self peer.ID
+	if n.host != nil {
+		self = n.host.ID()
+	}
+	old, known := s.addrInfo()
+	id, err := learnPeerID(ctx, n.psk, old, self)
+	if errors.Is(err, errSeedRequiresID) {
+		n.refuseSeed(s, id)
+	}
 	if err != nil {
 		return err
 	}
 	s.setID(id)
-	n.app.TUI.AddLog("[INFO]", fmt.Sprintf("Bootstrap node %s identified as %s (append /p2p/%s to accept only this node)", s.raw, id, id))
+	if !known {
+		n.app.TUI.AddLog("[INFO]", fmt.Sprintf("Bootstrap node %s identified as %s (append /p2p/%s to accept only this node)", s.raw, id, id))
+	} else if old.ID != id {
+		n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Bootstrap node %s changed identity from %s to %s", s.raw, old.ID, id))
+	}
 	return nil
 }
 
@@ -242,34 +273,120 @@ func (n *NetworkNode) relayCandidates(_ context.Context, num int) <-chan peer.Ad
 	return ch
 }
 
+// SeedPolicyProtocolID lets a node that was configured without a seed's PeerID ask that seed
+// whether it accepts such nodes (P2PConfig.BoosterRequireID).
+const SeedPolicyProtocolID = "/yuanyi/seed-policy/1.0.0"
+
+const (
+	seedPolicyOpen       = "open"
+	seedPolicyIDRequired = "id-required"
+)
+
+var errSeedRequiresID = errors.New("it only accepts nodes configured with its PeerID (host:port/p2p/<PeerID>); ask its operator for the ID")
+
+func (n *NetworkNode) serveSeedPolicy(s network.Stream) {
+	defer s.Close()
+	policy := seedPolicyOpen
+	if n.app.Config.P2P.BoosterRequireID {
+		policy = seedPolicyIDRequired
+	}
+	_ = s.SetDeadline(time.Now().Add(seedDialTimeout))
+	_, _ = io.WriteString(s, policy)
+}
+
+// checkSeedPolicy returns errSeedRequiresID if the seed turns away nodes that do not have its
+// PeerID configured. Any other error means the answer is unknown, not that access is granted.
+func checkSeedPolicy(ctx context.Context, h host.Host, id peer.ID) error {
+	s, err := h.NewStream(ctx, id, SeedPolicyProtocolID)
+	var unsupported multistream.ErrNotSupported[protocol.ID]
+	if errors.As(err, &unsupported) {
+		return nil // a build that predates the option has no such restriction
+	}
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	_ = s.SetDeadline(time.Now().Add(seedDialTimeout))
+	answer, err := io.ReadAll(io.LimitReader(s, 64))
+	if err != nil {
+		return err
+	}
+	switch string(answer) {
+	case seedPolicyOpen:
+		return nil
+	case seedPolicyIDRequired:
+		return errSeedRequiresID
+	}
+	return fmt.Errorf("unexpected seed policy %q", answer)
+}
+
+// refuseSeed drops s after it answered that it requires its PeerID. Forgetting the ID alone
+// would not be enough: mDNS, gossip or AutoRelay would soon reconnect to the same node, so
+// seedGater blocks it until a later attempt finds the policy relaxed.
+func (n *NetworkNode) refuseSeed(s *seedPeer, id peer.ID) {
+	s.mu.Lock()
+	s.info.ID, s.refused = "", id
+	s.mu.Unlock()
+	if n.host != nil && n.isRefused(id) {
+		_ = n.host.Network().ClosePeer(id)
+	}
+}
+
+func (n *NetworkNode) isRefused(id peer.ID) bool {
+	refused := false
+	for _, s := range n.seeds {
+		s.mu.RLock()
+		if s.pinned && s.info.ID == id {
+			s.mu.RUnlock()
+			return false // also configured with its ID, which is all the seed asks for
+		}
+		refused = refused || s.refused == id
+		s.mu.RUnlock()
+	}
+	return refused
+}
+
+// seedGater keeps this node away from seeds that refused it, in both directions.
+type seedGater struct{ n *NetworkNode }
+
+func (g seedGater) InterceptPeerDial(id peer.ID) bool                               { return !g.n.isRefused(id) }
+func (g seedGater) InterceptAddrDial(peer.ID, multiaddr.Multiaddr) bool             { return true }
+func (g seedGater) InterceptAccept(network.ConnMultiaddrs) bool                     { return true }
+func (g seedGater) InterceptUpgraded(network.Conn) (bool, control.DisconnectReason) { return true, 0 }
+func (g seedGater) InterceptSecured(_ network.Direction, id peer.ID, _ network.ConnMultiaddrs) bool {
+	return !g.n.isRefused(id)
+}
+
 // connectSeed makes sure this node is connected to s. It reports whether a new connection was
 // made, so callers only log actual changes.
 func (n *NetworkNode) connectSeed(ctx context.Context, s *seedPeer) (bool, error) {
 	info, known := s.addrInfo()
-	if !known {
+	connected := known && n.host.Network().Connectedness(info.ID) == network.Connected
+
+	if !s.pinned && (!known || info.ID != n.host.ID()) {
+		if connected {
+			// The seed may have restarted with a stricter policy and been reconnected to
+			// by something other than this function, so an open connection proves nothing.
+			err := checkSeedPolicy(ctx, n.host, info.ID)
+			if errors.Is(err, errSeedRequiresID) {
+				n.refuseSeed(s, info.ID)
+			}
+			return false, err
+		}
+		// Ask again on every reconnect: the identity or the policy may have changed.
 		if err := n.learnSeedID(ctx, s); err != nil {
 			return false, err
 		}
 		info, _ = s.addrInfo()
-	}
-	// An ID-less seed list can be shared by every node, seeds included, so an entry may well
-	// turn out to be this very node.
-	if info.ID == n.host.ID() || n.host.Network().Connectedness(info.ID) == network.Connected {
-		return false, nil
+		connected = n.host.Network().Connectedness(info.ID) == network.Connected
 	}
 
+	// A seed list can be shared by every node, seeds included, so an entry may well turn out
+	// to be this very node.
+	if connected || info.ID == n.host.ID() {
+		return false, nil
+	}
 	n.clearDialBackoff(info.ID)
 	err := n.host.Connect(ctx, info)
-	var mismatch sec.ErrPeerIDMismatch
-	if err != nil && !s.pinned && errors.As(err, &mismatch) {
-		// Same address, new identity: only a pinned seed treats that as a failure.
-		n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Bootstrap node %s changed identity from %s to %s", s.raw, info.ID, mismatch.Actual))
-		s.setID(mismatch.Actual)
-		info, _ = s.addrInfo()
-		if info.ID == n.host.ID() {
-			return false, nil
-		}
-		err = n.host.Connect(ctx, info)
-	}
 	return err == nil, err
 }
