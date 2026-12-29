@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -190,6 +191,7 @@ func TestBoosterRequireID(t *testing.T) {
 	addr := booster.host.Addrs()[0].String()
 	open := testNode(t, 1, addr)
 	pinned := testNode(t, 1, addr+"/p2p/"+id.String())
+	wrong := testNode(t, 1, addr+"/p2p/"+testPeerID)
 	isConnected := func(n *NetworkNode) bool { return n.host.Network().Connectedness(id) == network.Connected }
 
 	for _, n := range []*NetworkNode{open, pinned} {
@@ -207,8 +209,20 @@ func TestBoosterRequireID(t *testing.T) {
 			t.Fatal("node without id still uses the booster")
 		}
 	}
-	if err := open.host.Connect(ctx, info); err == nil {
-		t.Fatal("refused node could still dial the booster by another route")
+	// A wrong ID, also when something else (mDNS, gossip) had already connected the two.
+	if err := wrong.host.Connect(ctx, info); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wrong.connectSeed(ctx, wrong.seeds[0]); err == nil || strings.Contains(err.Error(), id.String()) {
+		t.Fatalf("wrong id: err = %v, want one that does not reveal the real id", err)
+	}
+	if isConnected(wrong) {
+		t.Fatal("node with a wrong id is still connected")
+	}
+	for _, n := range []*NetworkNode{open, wrong} {
+		if err := n.host.Connect(ctx, info); err == nil {
+			t.Fatal("refused node could still dial the booster by another route")
+		}
 	}
 	if err := booster.host.Connect(ctx, peer.AddrInfo{ID: open.host.ID(), Addrs: open.host.Addrs()}); err == nil && isConnected(open) {
 		t.Fatal("refused node accepted a connection from the booster")
@@ -218,6 +232,9 @@ func TestBoosterRequireID(t *testing.T) {
 	}
 
 	booster.app.Config.P2P.BoosterRequireID = false
+	if _, err := wrong.connectSeed(ctx, wrong.seeds[0]); err == nil || wrong.isRefused(id) {
+		t.Fatalf("switch off again, wrong id: err = %v, refused = %v", err, wrong.isRefused(id))
+	}
 	if ok, err := open.connectSeed(ctx, open.seeds[0]); !ok || err != nil {
 		t.Fatalf("switch off again: connectSeed = %v, %v", ok, err)
 	}
