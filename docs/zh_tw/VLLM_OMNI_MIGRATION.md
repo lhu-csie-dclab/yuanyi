@@ -53,7 +53,11 @@ vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deplo
 ## 5. 驗證狀態
 
 - 已通過：Linux 與 Windows 編譯、`go vet`、單元測試、`bash -n install.sh`；用模擬引擎確認啟動參數、閘道轉發與指標讀取；用真正的 vLLM-Omni 0.34.0 參數解析器確認參數可被接受；安裝腳本由 `main` 切換到本分支。
-- 尚未進行：實際建置 Docker 映像、GPU 推論測試。
+- 已在實機通過（2026-12-29，Quadro RTX 4000 8 GB、17 GB 記憶體、All-in-One 模式）：
+  - `Dockerfile` 建置成功。下載加解壓縮期間約用掉 41 GB 磁碟，建議先預留 45 GB 以上。
+  - `Qwen3-4B-AWQ`（不帶 `--omni`）約 170 秒載入完成。一般對話、串流與工具呼叫，直連 `:8100` 與經閘道 `:50006` 都正常。
+  - `Video-Depth-Anything-Small`（帶 `--omni`）上傳影片到 `/v1/videos/depth`，直連與經閘道取得的影片完全相同。這個模型只有一個 `.pth` 檔，`auto` 判斷不出來，必須設定 `omni_mode: "on"`。
+- 尚未進行：`POST /v1/videos` 的文字生成影片（該機器的顯存與磁碟不足）、多節點經 Hub 轉發影音請求、`Dockerfile.vllm` 的 Docker Mode，以及用 `install.sh` 實際安裝。
 
 ## 6. 原本就存在、本次未處理的問題
 
