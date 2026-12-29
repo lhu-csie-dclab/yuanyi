@@ -165,10 +165,9 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 		return err
 	}
 	n.seeds = seeds
-	if len(seeds) == 0 && !n.app.Config.ServerMode.Enabled {
-		// A plain client always needs at least one bootstrap seed to join the mesh.
-		// A hub-mode node may start with none: it simply becomes a root seed for others.
-		return fmt.Errorf("p2p.server_address(es) is empty in config.json")
+	if len(seeds) == 0 {
+		// Not an error: any node can be the first one, which others then use as their seed.
+		n.app.TUI.AddLog("[INFO]", "p2p.server_address(es) is empty: starting as a root booster, waiting for other nodes to connect")
 	}
 
 	keyFile, err := os.Open("swarm.key")
@@ -285,19 +284,32 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 			autorelay.WithMinCandidates(len(seeds)),
 			autorelay.WithMaxCandidates(len(seeds)),
 			autorelay.WithNumRelays(len(seeds)),
+			// Only hubs relay, so a list that also names plain nodes never fills up with
+			// candidates. Settle for the relays found after this long instead of the
+			// default 3 minutes, during which a NAT'd node would be unreachable.
+			autorelay.WithBootDelay(15*time.Second),
 		))
 	}
 
+	// Every node listens on a fixed port, so that any of them can be given to others as a
+	// booster by host:port.
+	listenPort := n.app.Config.ServerMode.P2PPort
+	if listenPort <= 0 {
+		listenPort = 50004
+	}
+	if !n.app.Config.ServerMode.Enabled && !tcpPortFree(listenPort) {
+		// For a plain node this is a convenience, not a reason to fail startup, e.g. when a
+		// second node runs on the same machine.
+		n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Port %d is in use: listening on a random port, so this node cannot serve as a booster", listenPort))
+		listenPort = 0
+	}
+	opts = append(opts, libp2p.ListenAddrStrings(fmt.Sprintf("/ip4/0.0.0.0/tcp/%d", listenPort)))
+
 	if n.app.Config.ServerMode.Enabled {
-		// Hub mode: listen on a fixed port so other nodes can dial in, and offer Circuit
-		// Relay v2 service. Whether this node is actually reachable as a relay depends on
-		// its real network position (a NAT'd hub simply won't be dialable, which is a safe
-		// no-op); this is a static, Tailscale-like approximation rather than a dynamic
-		// AutoNAT-driven election.
-		listenPort := n.app.Config.ServerMode.P2PPort
-		if listenPort <= 0 {
-			listenPort = 50004
-		}
+		// Hub mode: also offer Circuit Relay v2 service. Whether this node is actually
+		// reachable as a relay depends on its real network position (a NAT'd hub simply
+		// won't be dialable, which is a safe no-op); this is a static, Tailscale-like
+		// approximation rather than a dynamic AutoNAT-driven election.
 		res := relay.DefaultResources()
 		res.MaxReservations = 1024
 		res.MaxCircuits = 1024
@@ -314,12 +326,7 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 		// AND the circuit relay attempt fails with NO_RESERVATION, because no
 		// reservation was ever requested. Removing the override lets libp2p's own
 		// AutoNAT reachability detection decide honestly instead of us asserting it.
-		opts = append(opts,
-			libp2p.ListenAddrStrings(fmt.Sprintf("/ip4/0.0.0.0/tcp/%d", listenPort)),
-			libp2p.EnableRelayService(relay.WithResources(res)),
-		)
-	} else {
-		opts = append(opts, libp2p.ListenAddrStrings("/ip4/0.0.0.0/tcp/0"))
+		opts = append(opts, libp2p.EnableRelayService(relay.WithResources(res)))
 	}
 
 	h, err := libp2p.New(opts...)
@@ -377,6 +384,18 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// tcpPortFree reports whether nothing listens on port yet. libp2p cannot tell: it binds with
+// SO_REUSEPORT, so two nodes of the same user would silently share the port and receive each
+// other's connections.
+func tcpPortFree(port int) bool {
+	l, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
+	if err != nil {
+		return false
+	}
+	l.Close()
+	return true
 }
 
 func (n *NetworkNode) setupStreams() {
