@@ -63,3 +63,27 @@ LocalDispatcher (proxy.go :50006)
 
 ## 🌐 Mooncake KV Tunnel (`/mooncake_kv/`)
 Proxies low-level KV cache transfers between nodes over `/mooncake_kv/{peer_id}/{port}` endpoints.
+
+---
+
+## 🎬 Video, Speech and Image Endpoints (`media_proxy.go`)
+
+`/v1/videos`, `/v1/audio/*` and `/v1/images/*` are forwarded to the engine unchanged (method, form
+upload, binary response). They need a model started with `--omni`.
+
+```
+curl -F prompt="a cat" http://localhost:50006/v1/videos                    # returns an id
+curl http://localhost:50006/v1/videos/<id>                                 # status
+curl -o out.mp4 http://localhost:50006/v1/videos/<id>/content              # download
+```
+
+- **Node gateway (`:50006`)**: always uses this node's own engine, never a peer. Returns `503` when
+  the engine is not running.
+- **Hub gateway (`:50008`)**: picks a node that can serve the request. A video job exists only in the
+  engine that created it, so the hub sends status, download and delete to that same node. After a hub
+  restart it asks each node until it finds the video.
+- Not available through the hub (`501`), because each node has its own: listing videos
+  (`GET /v1/videos`) and custom voices (`/v1/audio/voices`).
+- Nodes must run this version to serve hub requests longer than 60 seconds.
+- Like the chat endpoints, these have no authentication of their own. An `Authorization` header is
+  passed on to the engine.

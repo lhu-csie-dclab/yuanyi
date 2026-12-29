@@ -48,7 +48,7 @@ vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deplo
 ## 4. 檢查過、不需改動的檔案
 
 - Windows：`install.ps1`、`start_vllm.ps1`、`stop_vllm.ps1`、`status_vllm.ps1`、`serve_api.py`、`process_windows.go`、`docs/install/windows/`、`docs/test/WINDOWS_NATIVE_TEST.md`，以及 README 的 Windows 段落。
-- 其餘 Go 程式（P2P、閘道、Hub、資料庫、TUI、網頁伺服器）、`web-ui/`、`mooncake.json`、`.github/`：只透過 HTTP 與引擎溝通，或與引擎無關。
+- 其餘 Go 程式（P2P、閘道、Hub 的對話流程，以及資料庫、TUI、網頁伺服器）、`web-ui/`、`mooncake.json`、`.github/`：只透過 HTTP 與引擎溝通，或與引擎無關。
 
 ## 5. 驗證狀態
 
@@ -64,3 +64,13 @@ vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deplo
 ## 7. 合併回 `main` 時
 
 `install.sh` 的 `REPO_BRANCH` 與檔頭網址，以及 README、`docs/install/` 內的安裝指令，要從 `vllm-to-omni` 改回 `main`。
+
+## 8. 後續追加：影片、語音、圖片端點
+
+閘道原本只轉發對話端點，`/v1/videos` 等會回 404。這是另外要求的功能，不屬於第 1 節的必要改動。
+
+- `media_proxy.go`（新檔，附測試）：原樣轉發 `/v1/videos`、`/v1/audio/*`、`/v1/images/*`。
+- `proxy.go`、`server_proxy.go`：各加一行註冊路由，對話流程不變。
+- `p2p.go`：影音請求在節點間的逾時由 60 秒放寬為 15 分鐘，並計入推論次數；對話仍是 60 秒。
+
+用法與限制見 [`GATEWAY_PROXY.md`](GATEWAY_PROXY.md)。
