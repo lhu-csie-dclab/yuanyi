@@ -142,7 +142,8 @@ type NetworkNode struct {
 	host          host.Host
 	activeProxies sync.Map
 	cancel        context.CancelFunc
-	seedAddrs     []peer.AddrInfo // bootstrap/hub seeds; also usable as Circuit Relay hops
+	seeds         []*seedPeer // bootstrap/hub seeds; also usable as Circuit Relay hops
+	psk           pnet.PSK    // swarm.key contents
 }
 
 func NewNetworkNode(app *App) *NetworkNode {
@@ -155,48 +156,16 @@ func (n *NetworkNode) Host() host.Host {
 	return n.host
 }
 
-// resolveSeedAddrs parses P2P.ServerAddresses (preferred, may list several hub seeds) and
-// P2P.ServerAddress (single legacy field, kept for backward compatibility) into AddrInfo
-// values, de-duplicating by raw string. The result is only an entry point: once a node
-// reaches any one seed, DHT discovery finds the rest of the mesh, so no single seed is a
-// runtime dependency.
-func (n *NetworkNode) resolveSeedAddrs() ([]peer.AddrInfo, error) {
-	var raw []string
-	raw = append(raw, n.app.Config.P2P.ServerAddresses...)
-	if n.app.Config.P2P.ServerAddress != "" {
-		raw = append(raw, n.app.Config.P2P.ServerAddress)
-	}
-
-	var infos []peer.AddrInfo
-	seen := make(map[string]bool)
-	for _, s := range raw {
-		if s == "" || seen[s] {
-			continue
-		}
-		seen[s] = true
-		maddr, err := multiaddr.NewMultiaddr(s)
-		if err != nil {
-			return nil, fmt.Errorf("invalid server address %q: %v", s, err)
-		}
-		info, err := peer.AddrInfoFromP2pAddr(maddr)
-		if err != nil {
-			return nil, err
-		}
-		infos = append(infos, *info)
-	}
-	return infos, nil
-}
-
 func (n *NetworkNode) Start(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	n.cancel = cancel
 
-	seedAddrs, err := n.resolveSeedAddrs()
+	seeds, err := parseSeeds(n.app.Config.P2P)
 	if err != nil {
 		return err
 	}
-	n.seedAddrs = seedAddrs
-	if len(seedAddrs) == 0 && !n.app.Config.ServerMode.Enabled {
+	n.seeds = seeds
+	if len(seeds) == 0 && !n.app.Config.ServerMode.Enabled {
 		// A plain client always needs at least one bootstrap seed to join the mesh.
 		// A hub-mode node may start with none: it simply becomes a root seed for others.
 		return fmt.Errorf("p2p.server_address(es) is empty in config.json")
@@ -211,6 +180,8 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to parse swarm.key: %v", err)
 	}
+	n.psk = psk
+	n.learnSeedIDs(ctx)
 
 	// Peer addresses are ephemeral, rediscoverable information (via bootstrap seeds, the
 	// Kademlia DHT, and GossipSub, which every peer re-announces over every ~3s) -- there is
@@ -307,8 +278,13 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 		n.app.TUI.AddLog("[INFO]", fmt.Sprintf("behind NAT (%s): requesting a relay reservation immediately instead of waiting for AutoNAT", reason))
 	}
 
-	if len(seedAddrs) > 0 {
-		opts = append(opts, libp2p.EnableAutoRelay(autorelay.WithStaticRelays(seedAddrs)))
+	if len(seeds) > 0 {
+		opts = append(opts, libp2p.EnableAutoRelay(
+			autorelay.WithPeerSource(n.relayCandidates),
+			autorelay.WithMinCandidates(len(seeds)),
+			autorelay.WithMaxCandidates(len(seeds)),
+			autorelay.WithNumRelays(len(seeds)),
+		))
 	}
 
 	if n.app.Config.ServerMode.Enabled {
@@ -356,7 +332,7 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 	}
 
 	n.setupStreams()
-	go n.keepAlive(seedAddrs)
+	go n.keepAlive()
 
 	mdnsService := mdns.NewMdnsService(h, "my-gpu-discovery-service", &discoveryNotifee{n: n})
 	if err := mdnsService.Start(); err != nil {
@@ -369,7 +345,7 @@ func (n *NetworkNode) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	n.bootstrapNode(ctx, kademlia, seedAddrs)
+	n.bootstrapNode(ctx, kademlia)
 
 	ps, err := pubsub.NewGossipSub(ctx, h)
 	if err != nil {
@@ -595,14 +571,14 @@ func (w *streamResponseWriter) WriteHeader(code int) {
 
 // FetchHubAPI requests one hub API path from a hub peer over libp2p and returns the raw JSON.
 // Seeds are tried in configured order and the first that answers wins, matching how
-// resolveSeedAddrs treats them: an entry point, not a runtime single point of failure.
+// parseSeeds treats them: an entry point, not a runtime single point of failure.
 func (n *NetworkNode) FetchHubAPI(ctx context.Context, path string) ([]byte, error) {
-	seeds, err := n.resolveSeedAddrs()
-	if err != nil {
-		return nil, err
-	}
-	if len(seeds) == 0 {
+	if len(n.seeds) == 0 {
 		return nil, fmt.Errorf("no hub seed configured (p2p.server_address / server_addresses)")
+	}
+	seeds := n.knownSeeds()
+	if len(seeds) == 0 {
+		return nil, fmt.Errorf("no configured hub seed has been reached yet")
 	}
 
 	var lastErr error
@@ -664,16 +640,19 @@ func (n *NetworkNode) fetchHubAPIFromPeer(ctx context.Context, pid peer.ID, path
 }
 
 // bootstrapNode joins the Kademlia DHT and connects to every configured seed address.
-func (n *NetworkNode) bootstrapNode(ctx context.Context, kademlia *dht.IpfsDHT, seedAddrs []peer.AddrInfo) {
+func (n *NetworkNode) bootstrapNode(ctx context.Context, kademlia *dht.IpfsDHT) {
 	if err := kademlia.Bootstrap(ctx); err != nil {
 		n.app.TUI.AddLog("[ERROR]", fmt.Sprintf("DHT Bootstrap failed: %v", err))
 	}
 
-	for _, addrInfo := range seedAddrs {
-		if err := n.host.Connect(ctx, addrInfo); err != nil {
-			n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Failed to connect to Bootstrap node %s: %v", addrInfo.ID, err))
-		} else {
-			n.app.TUI.AddLog("[INFO]", fmt.Sprintf("Connected to Bootstrap node %s and joined DHT", addrInfo.ID))
+	for _, s := range n.seeds {
+		if _, known := s.addrInfo(); !known {
+			continue // already reported by learnSeedIDs moments ago; keepAlive retries it
+		}
+		if connected, err := n.connectSeed(ctx, s); err != nil {
+			n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Failed to connect to Bootstrap node %s: %v", s.raw, err))
+		} else if connected {
+			n.app.TUI.AddLog("[INFO]", fmt.Sprintf("Connected to Bootstrap node %s and joined DHT", s.raw))
 		}
 	}
 }
@@ -696,22 +675,19 @@ func (n *NetworkNode) bootstrapNode(ctx context.Context, kademlia *dht.IpfsDHT, 
 // them would flood the 300-line ring buffer and bury the WARN/PROXY lines that actually need
 // attention, a problem already hit once today with unrelated high-frequency log lines). A
 // successful reconnect IS logged: that's the actionable "self-healing just happened" signal.
-func (n *NetworkNode) keepAlive(seedAddrs []peer.AddrInfo) {
+func (n *NetworkNode) keepAlive() {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 
 	for range ticker.C {
-		for _, addrInfo := range seedAddrs {
-			if n.host.Network().Connectedness(addrInfo.ID) != network.Connected {
-				n.clearDialBackoff(addrInfo.ID)
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				if err := n.host.Connect(ctx, addrInfo); err != nil {
-					n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Reconnecting to Bootstrap node %s failed: %v", addrInfo.ID, err))
-				} else {
-					n.app.TUI.AddLog("[INFO]", fmt.Sprintf("Reconnected to Bootstrap node %s", addrInfo.ID))
-				}
-				cancel()
+		for _, s := range n.seeds {
+			ctx, cancel := context.WithTimeout(context.Background(), seedDialTimeout)
+			if connected, err := n.connectSeed(ctx, s); err != nil {
+				n.app.TUI.AddLog("[WARN]", fmt.Sprintf("Reconnecting to Bootstrap node %s failed: %v", s.raw, err))
+			} else if connected {
+				n.app.TUI.AddLog("[INFO]", fmt.Sprintf("Reconnected to Bootstrap node %s", s.raw))
 			}
+			cancel()
 		}
 
 		for id, info := range n.app.TUI.GetPeers() {
@@ -1132,7 +1108,7 @@ func (n *NetworkNode) gossipSubscriber(ctx context.Context, sub *pubsub.Subscrip
 					// host's own reachability via EnableAutoRelay), so the swarm dialer has
 					// a real fallback path instead of failing outright with "all dials
 					// failed" for every peer that isn't on the local network.
-					for _, seed := range n.seedAddrs {
+					for _, seed := range n.knownSeeds() {
 						if seed.ID == addrInfo.ID || seed.ID == n.host.ID() {
 							continue
 						}
