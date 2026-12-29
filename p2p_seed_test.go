@@ -216,6 +216,9 @@ func TestBoosterRequireID(t *testing.T) {
 	if _, err := wrong.connectSeed(ctx, wrong.seeds[0]); err == nil || strings.Contains(err.Error(), id.String()) {
 		t.Fatalf("wrong id: err = %v, want one that does not reveal the real id", err)
 	}
+	if _, err := wrong.FetchHubAPI(ctx, "/hub/api/topology"); err == nil || strings.Contains(err.Error(), id.String()) {
+		t.Fatalf("wrong id: FetchHubAPI err = %v, want one that does not reveal the real id", err)
+	}
 	if isConnected(wrong) {
 		t.Fatal("node with a wrong id is still connected")
 	}

@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -29,6 +30,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/libp2p/go-libp2p/core/pnet"
+	"github.com/libp2p/go-libp2p/core/sec"
 	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
 	"github.com/libp2p/go-libp2p/p2p/host/autorelay"
 	"github.com/libp2p/go-libp2p/p2p/host/peerstore/pstoremem"
@@ -636,6 +638,10 @@ func (n *NetworkNode) FetchHubAPI(ctx context.Context, path string) ([]byte, err
 func (n *NetworkNode) fetchHubAPIFromPeer(ctx context.Context, pid peer.ID, path string) ([]byte, error) {
 	stream, err := n.host.NewStream(ctx, pid, HubAPIProtocolID)
 	if err != nil {
+		var mismatch sec.ErrPeerIDMismatch
+		if errors.As(err, &mismatch) {
+			err = errSeedWrongID
+		}
 		return nil, fmt.Errorf("open hub-api stream to %s: %w", pid.String()[:8], err)
 	}
 	defer stream.Close()
