@@ -371,8 +371,8 @@ func (p peerItem) FilterValue() string {
 // 筆資料」的密集表格需求。
 type peerDelegate struct{ width int }
 
-func (d peerDelegate) Height() int                             { return 1 }
-func (d peerDelegate) Spacing() int                             { return 0 }
+func (d peerDelegate) Height() int                         { return 1 }
+func (d peerDelegate) Spacing() int                        { return 0 }
 func (d peerDelegate) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
 
 func (d peerDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
@@ -437,7 +437,7 @@ func newDashboardModel(t *TUI) dashboardModel {
 	l.SetShowPagination(false)
 	l.SetFilteringEnabled(true)
 	l.Styles.NoItems = dimStyle.Copy().Padding(1, 2)
-	l.KeyMap.Quit.SetEnabled(false)         // "q" is our own global quit key, not the list's
+	l.KeyMap.Quit.SetEnabled(false) // "q" is our own global quit key, not the list's
 	l.KeyMap.CursorUp.SetEnabled(true)
 	l.KeyMap.CursorDown.SetEnabled(true)
 
