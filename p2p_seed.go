@@ -44,7 +44,8 @@ type seedPeer struct {
 	mu   sync.RWMutex
 	info peer.AddrInfo // info.ID is empty until an unpinned seed has been reached once
 
-	// refused is the ID of an unpinned seed that turned this node away (BoosterRequireID).
+	// refused is the actual ID of a node at this address that requires its PeerID
+	// (BoosterRequireID) while the config has none, or a wrong one.
 	refused peer.ID
 }
 
@@ -59,6 +60,12 @@ func (s *seedPeer) setID(id peer.ID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.info.ID, s.refused = id, ""
+}
+
+func (s *seedPeer) setRefused(id peer.ID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refused = id
 }
 
 // parseSeed accepts every way of writing a seed, each with or without a /p2p/<PeerID> suffix:
@@ -284,6 +291,10 @@ const (
 
 var errSeedRequiresID = errors.New("it only accepts nodes configured with its PeerID (host:port/p2p/<PeerID>); ask its operator for the ID")
 
+// errSeedWrongID replaces libp2p's mismatch error, which spells out the ID the seed really has
+// and would thereby hand it to whoever guessed wrong.
+var errSeedWrongID = errors.New("the node at this address has a different PeerID than the configured one")
+
 func (n *NetworkNode) serveSeedPolicy(s network.Stream) {
 	defer s.Close()
 	policy := seedPolicyOpen
@@ -325,8 +336,14 @@ func checkSeedPolicy(ctx context.Context, h host.Host, id peer.ID) error {
 // seedGater blocks it until a later attempt finds the policy relaxed.
 func (n *NetworkNode) refuseSeed(s *seedPeer, id peer.ID) {
 	s.mu.Lock()
-	s.info.ID, s.refused = "", id
+	s.info.ID = ""
 	s.mu.Unlock()
+	n.blockSeed(s, id)
+}
+
+// blockSeed records that the node with this ID, answering at s, refused this node.
+func (n *NetworkNode) blockSeed(s *seedPeer, id peer.ID) {
+	s.setRefused(id)
 	if n.host != nil && n.isRefused(id) {
 		_ = n.host.Network().ClosePeer(id)
 	}
@@ -388,5 +405,19 @@ func (n *NetworkNode) connectSeed(ctx context.Context, s *seedPeer) (bool, error
 	}
 	n.clearDialBackoff(info.ID)
 	err := n.host.Connect(ctx, info)
+	var mismatch sec.ErrPeerIDMismatch
+	if s.pinned && errors.As(err, &mismatch) {
+		// A wrong ID must not get further than no ID at all: unless the seed is open to
+		// anyone, keep mDNS or gossip from connecting to it behind the operator's back.
+		if _, err := learnPeerID(ctx, n.psk, info, n.host.ID()); errors.Is(err, errSeedRequiresID) {
+			n.blockSeed(s, mismatch.Actual)
+		} else if err == nil {
+			s.setRefused("")
+		}
+		return false, errSeedWrongID
+	}
+	if err == nil {
+		s.setRefused("")
+	}
 	return err == nil, err
 }
