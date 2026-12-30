@@ -82,6 +82,7 @@ curl -o out.mp4 http://localhost:50006/v1/videos/<id>/content              # dow
 - **Hub gateway (`:50008`)**: picks a node that can serve the request. A video job exists only in the
   engine that created it, so the hub sends status, download and delete to that same node. After a hub
   restart it asks each node until it finds the video.
+- A node that serves only video, speech or images hands chat requests on to other nodes.
 - Not available through the hub (`501`), because each node has its own: listing videos
   (`GET /v1/videos`) and custom voices (`/v1/audio/voices`).
 - Nodes must run this version to serve hub requests longer than 60 seconds.

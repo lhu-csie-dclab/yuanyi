@@ -300,6 +300,39 @@ func cannotServe(resp *http.Response, videoID string) bool {
 	return false
 }
 
+// lacksChatAPI 判斷引擎是否因為只跑影片等模型而沒有對話端點。模型名稱錯誤 (does not exist) 與
+// 一般的 400 是請求本身的問題，不算在內。只預讀內容，不影響後續轉發。
+func lacksChatAPI(path string, resp *http.Response) bool {
+	if !strings.Contains(path, "/completions") ||
+		(resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusBadRequest) {
+		return false
+	}
+	br := bufio.NewReader(resp.Body)
+	head, _ := br.Peek(4096)
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{br, resp.Body}
+	if resp.StatusCode == http.StatusBadRequest {
+		return bytes.Contains(head, []byte("does not support Chat Completions API"))
+	}
+	return !bytes.Contains(head, []byte("does not exist"))
+}
+
+// noChatResponse 告訴派工的節點「換一台」。其他節點的派工不會先檢查模型種類，而且可能是舊版本：
+// 閘道只有遇到 5xx 才換節點，Hub 與 P/D 派工則不看狀態碼，只看內容有沒有 error 欄位，兩者都要給。
+func noChatResponse() *http.Response {
+	body := `{"error":{"message":"This node does not serve chat models","type":"service_unavailable","code":503}}`
+	return &http.Response{
+		StatusCode:    http.StatusServiceUnavailable,
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        http.Header{"Content-Type": {"application/json"}},
+		ContentLength: int64(len(body)),
+		Body:          io.NopCloser(strings.NewReader(body)),
+	}
+}
+
 // sendMedia 透過 libp2p 通道把請求原樣送到指定節點的引擎；目標是自己時直接送本機。
 // sent 表示請求是否可能已送達對方。
 func (p *ProxyServer) sendMedia(ctx context.Context, peerID string, req *http.Request, body []byte) (resp *http.Response, sent bool, err error) {

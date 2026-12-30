@@ -508,6 +508,16 @@ func (n *NetworkNode) setupStreams() {
 		}
 		defer resp.Body.Close()
 
+		if isInference && lacksChatAPI(req.URL.Path, resp) {
+			// Not work this node could do, so it counts neither as a request nor as an error.
+			n.app.TUI.UpdateStats(func(st *Stats) {
+				st.requests--
+				st.decode--
+			})
+			noChatResponse().Write(s)
+			return
+		}
+
 		if isInference {
 			n.app.TUI.UpdateStats(func(st *Stats) {
 				if resp.StatusCode == http.StatusOK {

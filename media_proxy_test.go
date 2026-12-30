@@ -253,3 +253,87 @@ func TestHubMediaProxy(t *testing.T) {
 		t.Errorf("no capable node: %d, want 503", code)
 	}
 }
+
+func TestLacksChatAPI(t *testing.T) {
+	for _, c := range []struct {
+		path   string
+		status int
+		body   string
+		want   bool
+	}{
+		{"/v1/chat/completions", 404, `{"error":{"message":"The model does not support Chat Completions API"}}`, true},
+		{"/v1/chat/completions", 400, `{"error":{"message":"The model does not support Chat Completions API"}}`, true},
+		{"/v1/completions", 404, `{"detail":"Not Found"}`, true},
+		{"/v1/chat/completions", 404, "{\"error\":{\"message\":\"The model `x` does not exist.\"}}", false},
+		{"/v1/chat/completions", 400, `{"error":{"message":"max_tokens is too large"}}`, false},
+		{"/v1/chat/completions", 200, `{"choices":[]}`, false},
+		{"/v1/videos/abc", 404, `{"detail":"Video not found"}`, false},
+	} {
+		resp := &http.Response{StatusCode: c.status, Body: io.NopCloser(strings.NewReader(c.body))}
+		if got := lacksChatAPI(c.path, resp); got != c.want {
+			t.Errorf("%s %d %s: got %v", c.path, c.status, c.body, got)
+		}
+		if data, _ := io.ReadAll(resp.Body); string(data) != c.body {
+			t.Errorf("body changed: %q", data)
+		}
+	}
+}
+
+// TestChatSkipsVideoOnlyNode sends chat over the real tunnel to a swarm where one peer, and the
+// dispatching node itself, only serve video.
+func TestChatSkipsVideoOnlyNode(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const chat = `{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`
+	reject := func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"detail":"Not Found"}`, http.StatusNotFound)
+	}
+	video := httptest.NewServer(http.HandlerFunc(reject))
+	defer video.Close()
+	text := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, chat)
+	}))
+	defer text.Close()
+
+	h, err := libp2p.New(libp2p.ListenAddrStrings("/ip4/127.0.0.1/tcp/0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	app := testApp(t, video.URL) // the dispatching node is itself video-only
+
+	var videoApp *App
+	for _, engineURL := range []string{video.URL, text.URL} {
+		peerHost, err := libp2p.New(libp2p.ListenAddrStrings("/ip4/127.0.0.1/tcp/0"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer peerHost.Close()
+		peerApp := testApp(t, engineURL)
+		if engineURL == video.URL {
+			videoApp = peerApp
+		}
+		(&NetworkNode{app: peerApp, host: peerHost}).setupStreams()
+		h.Peerstore().AddAddrs(peerHost.ID(), peerHost.Addrs(), peerstore.PermanentAddrTTL)
+		app.TUI.RecordPeerInfo(GPUInfo{NodeID: peerHost.ID().String(), VLLMPort: peerApp.Config.VLLM.Port, Timestamp: time.Now().Unix()})
+	}
+	before := videoApp.TUI.stats.requests
+
+	local := &LocalDispatcher{app: app, host: h, topology: ClusterTopologyResponse{IsPDTogether: true}}
+	local.vllmReady.Store(true)
+	for range 4 {
+		w := httptest.NewRecorder()
+		local.handleProxyRequest(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"m"}`)))
+		if w.Code != 200 || w.Body.String() != chat {
+			t.Errorf("gateway: %d %s", w.Code, w.Body)
+		}
+	}
+	// The hub and P/D dispatchers ignore the status and retry on an "error" field instead.
+	var usage tokenUsage
+	if err := json.NewDecoder(noChatResponse().Body).Decode(&usage); err != nil || usage.Error == nil {
+		t.Errorf("the hub would not try another node: %v", err)
+	}
+	if got := videoApp.TUI.stats.requests; got != before {
+		t.Errorf("rejected chat requests must not be counted, got %v", got-before)
+	}
+}

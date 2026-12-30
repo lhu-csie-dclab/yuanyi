@@ -438,6 +438,9 @@ func (d *LocalDispatcher) proxyToLocalVLLMDirect(w http.ResponseWriter, r *http.
 		return false
 	}
 	defer resp.Body.Close()
+	if lacksChatAPI(r.URL.Path, resp) {
+		return false // 本機只跑影片等模型，交給能處理對話的遠端節點
+	}
 
 	// 原封不動地複製所有 Response Headers (包含 Content-Type: text/event-stream 等)
 	for k, vv := range resp.Header {
