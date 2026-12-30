@@ -73,12 +73,8 @@ func StartClientWebDashboard(app *App) {
 		}
 
 		serverHost := "127.0.0.1"
-		parts := strings.Split(app.Config.P2P.ServerAddress, "/")
-		for i, p := range parts {
-			if (p == "ip4" || p == "dns4" || p == "dns") && i+1 < len(parts) {
-				serverHost = parts[i+1]
-				break
-			}
+		if h := seedHostname(app.Config.P2P.ServerAddress); h != "" {
+			serverHost = h
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{

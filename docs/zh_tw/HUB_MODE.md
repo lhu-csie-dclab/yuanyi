@@ -96,7 +96,9 @@ Central Server 程序才能做的事：
 之後 Kademlia DHT 探索就會找到 Swarm 裡其餘所有節點，包含其他 Hub。這份種子清單只是給全新節點
 的敲門磚，不是正在運作的 Swarm 之後需要依賴的東西。
 
-Hub 節點也可以設定成空種子清單，這種情況下它就是其他節點要連的第一個/根種子。
+不論是不是 Hub，任何節點都能當種子，因為所有節點都會監聽 `server_mode.p2p_port`。但只有 Hub 會替
+NAT 後面的節點中繼並提供 Hub API，需要這些功能時清單裡至少要有一個 Hub。節點也可以設定成空種子
+清單，這種情況下它就是其他節點要連的第一個/根種子。
 
 ## 🪪 穩定 PeerID（`identity.key`）
 
@@ -131,10 +133,10 @@ Hub 節點也可以設定成空種子清單，這種情況下它就是其他節�
 
 | 欄位 | 預設值 | 說明 |
 | :--- | :--- | :--- |
-| `p2p.server_addresses` | `[]` | Bootstrap/Hub 種子節點清單（建議寫法）。 |
+| `p2p.server_addresses` | `[]` | Bootstrap/Hub 種子節點清單（建議寫法），PeerID 可省略，見 [`CONFIG.md`](CONFIG.md)。 |
 | `server_mode.enabled` | `false` | 是否為這個節點開啟 Hub 模式。 |
 | `server_mode.relay_only` | `false` | 改為貢獻中繼而非 GPU 推論：不啟動本機 vLLM-Omni，並廣播 `role: "relay"` 讓其他節點不要派工作過來。會自動隱含 `enabled`。 |
-| `server_mode.p2p_port` | `50004` | 固定 libp2p 監聽埠，供其他節點撥入。 |
+| `server_mode.p2p_port` | `50004` | 固定 libp2p 監聽埠，供其他節點撥入。`enabled: false` 的節點也適用；非 Hub 節點在埠被占用時會改用隨機埠。 |
 | `server_mode.proxy_port` | `50008` | 中央 Prefill/Decode 派發器 HTTP 埠。 |
 | `server_mode.expose_gateway` | `false` | `proxy_port` 的中央 OpenAI 相容閘道是否綁在所有介面而非只有 `127.0.0.1`。Swarm 內部不會呼叫它，大多數部署都不需要開。 |
 | `server_mode.database_path` | `./peers.db` | SQLite 資料庫檔案路徑。 |

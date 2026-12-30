@@ -28,8 +28,13 @@
   
   // 【P2P 網路連線設定】
   "p2p": {
-    // 【Tracker/Bootstrap 伺服器位址】libp2p Multiaddress 格式，用於 NAT 穿透與 DHT 引導 (格式：/dns4/主機/tcp/Port/p2p/PeerID)
-    "server_address": "/dns4/host1.niveec.com/tcp/50004/p2p/12D3KooWBaeTNHHUc1RAePLbYJWvxy9xJXBVyYyW5aEY5hNWfzAh"
+    // 【Tracker/Bootstrap 伺服器位址 (Booster)】用於 NAT 穿透與 DHT 引導，PeerID 可填可不填：
+    //   不填：主機:Port，例如 192.168.1.10:50004 (自動查出 PeerID)
+    //   有填：主機:Port/p2p/PeerID 或 /dns4/主機/tcp/Port/p2p/PeerID (只接受該節點)
+    "server_address": "/dns4/host1.niveec.com/tcp/50004/p2p/12D3KooWBaeTNHHUc1RAePLbYJWvxy9xJXBVyYyW5aEY5hNWfzAh",
+    // 【Booster 白名單】其他節點把本機當 Booster 時，是否必須填寫本機的 PeerID (預設：false)
+    //   false：只填 主機:Port 就能連上；true：沒有填 PeerID 的節點會被拒絕
+    "booster_require_id": false
   },
 
   // 【Docker 容器啟動參數】

@@ -101,6 +101,15 @@ type P2PConfig struct {
 	// alone hand-edit a flag, to avoid a multi-minute stall after every restart. Set it
 	// explicitly only to override that detection.
 	BehindNAT *bool `json:"behind_nat,omitempty"`
+	// BoosterRequireID applies to this node when others use it as their booster (bootstrap
+	// seed). false: they may configure just its host:port. true: they must also have its
+	// PeerID, i.e. host:port/p2p/<PeerID>, and are turned away otherwise.
+	//
+	// The connecting node enforces the answer (see seedPeer), so this guards against
+	// unintended use, not against a modified client. swarm.key remains the real admission
+	// control. Nodes that were given the ID, or that run a build predating this option (which
+	// could not be configured without an ID), are unaffected.
+	BoosterRequireID bool `json:"booster_require_id"`
 }
 
 // ServerModeClusterConfig configures the hub's prefill/decode node allocation.
@@ -127,8 +136,10 @@ type ServerModeConfig struct {
 	// Enabling this implies Enabled, since relaying and hub duties share the same host
 	// configuration. LoadOrCreateConfig sets Enabled automatically.
 	RelayOnly bool `json:"relay_only"`
-	P2PPort   int  `json:"p2p_port"`
-	ProxyPort int  `json:"proxy_port"`
+	// P2PPort is the libp2p listen port. Unlike the rest of this section it applies to every
+	// node, hub or not, so that any node can serve as a booster at a predictable port.
+	P2PPort   int `json:"p2p_port"`
+	ProxyPort int `json:"proxy_port"`
 	// ExposeGateway controls whether ProxyPort's central OpenAI-compatible gateway
 	// (/v1/chat/completions etc, dispatched using the full swarm-wide P/D split rather than a
 	// single node's gossip-known-peers view) binds to all interfaces or localhost only.
@@ -173,7 +184,8 @@ const defaultClientConfigStr = `{
   "proxy_port": 50006,
   "p2p": {
     "server_address": "/dns4/host1.niveec.com/tcp/50004/p2p/12D3KooWBaeTNHHUc1RAePLbYJWvxy9xJXBVyYyW5aEY5hNWfzAh",
-    "server_addresses": []
+    "server_addresses": [],
+    "booster_require_id": false
   },
   "docker": {
     "container_name": "vllm_node",

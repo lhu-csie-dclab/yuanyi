@@ -106,8 +106,13 @@ compatibility. A node only needs to successfully dial **one** address in the lis
 Kademlia DHT discovery finds the rest of the mesh, including any other hubs. The seed list is
 an entry point for a brand-new node, not a dependency the running mesh needs afterward.
 
-A hub node may also be configured with an empty seed list, in which case it is the first/root
-seed other nodes point at.
+Seeds may be written with or without a PeerID (`host:port` is enough), unless the seed sets
+`p2p.booster_require_id`; see
+[Booster addresses](CONFIG.md#-booster-addresses-with-or-without-a-peerid).
+
+Any node, hub or not, can be a seed: all of them listen on `server_mode.p2p_port`. Only hubs
+relay for NAT'd peers and serve the hub API, though, so list at least one hub if you need those.
+A node may also have an empty seed list, in which case it is the first/root seed others point at.
 
 ## 🪪 Stable PeerID (`identity.key`)
 
@@ -143,10 +148,10 @@ PeerID across restarts. This matters most for hub nodes, since other nodes may c
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `p2p.server_addresses` | `[]` | Preferred list of bootstrap/hub seed multiaddresses. |
+| `p2p.server_addresses` | `[]` | Preferred list of bootstrap/hub seed addresses; the PeerID is optional. |
 | `server_mode.enabled` | `false` | Turns hub mode on for this node. |
 | `server_mode.relay_only` | `false` | Contribute relaying instead of GPU inference: no local vLLM-Omni, advertises `role: "relay"` so peers do not dispatch work here. Implies `enabled`. |
-| `server_mode.p2p_port` | `50004` | Fixed libp2p listen port so other nodes can dial in. |
+| `server_mode.p2p_port` | `50004` | Fixed libp2p listen port so other nodes can dial in. Applies to every node, even with `enabled: false`; a non-hub node falls back to a random port if it is taken. |
 | `server_mode.proxy_port` | `50008` | Central prefill/decode dispatcher HTTP port. |
 | `server_mode.expose_gateway` | `false` | Whether `proxy_port`'s central OpenAI-compatible gateway binds to all interfaces instead of `127.0.0.1` only. Nothing inside the swarm calls it, so most deployments never need this. |
 | `server_mode.database_path` | `./peers.db` | SQLite database file path. |
