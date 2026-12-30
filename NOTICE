@@ -186,6 +186,14 @@ RELATED UPSTREAM PROJECTS (not embedded, invoked at runtime)
     statically link vllm-windows wheels or code; users install them
     themselves per docs/install/windows/README.md.
 
+31. FastWan-QAD-FP8-1.3B (Apache License 2.0)
+    https://huggingface.co/FastVideo/FastWan-QAD-FP8-1.3B
+    Used for: the optional text-to-video model (docs/VIDEO_MODEL.md).
+    Note: This project does not distribute the weights. install.sh downloads
+    and converts them on the user's machine when the user picks this model.
+    fastwan/patch_vllm_omni.py modifies one vLLM-Omni source file inside the
+    built image so that it can load the converted text encoder.
+
 ================================================================================
 DATA SETS
 ================================================================================

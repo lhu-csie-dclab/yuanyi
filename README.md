@@ -209,7 +209,7 @@ It prompts for everything with sensible defaults (press Enter to accept):
 | Install directory | `/opt/yuanyi-client` as root, else `~/yuanyi-client` |
 | Node role | Inference node, or **relay-only** (no GPU required) |
 | `swarm.key` | Paste an existing key to join a swarm, or leave blank to **generate a new one** |
-| Model | Any Hugging Face repo id, e.g. `Qwen/Qwen3-4B-AWQ` |
+| Model | Text chat: any Hugging Face repo id, e.g. `Qwen/Qwen3-4B-AWQ`. Or text-to-video: FastWan 1.3B for 8 GB GPUs, downloaded and converted only if picked ([guide](docs/VIDEO_MODEL.md)) |
 | Ports | `50007` web, `50006` gateway, `8100` vLLM-Omni — or set your own |
 
 Model management is available any time from the same script:

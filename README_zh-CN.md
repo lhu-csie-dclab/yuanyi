@@ -202,7 +202,7 @@ bash install.sh
 | 安装目录 | root 身份为 `/opt/yuanyi-client`，否则 `~/yuanyi-client` |
 | 节点角色 | 推理节点，或**纯中继站**（不需要显卡） |
 | `swarm.key` | 粘贴既有密钥以加入现有 Swarm，或**留空自动生成新的** |
-| 模型 | 任何 Hugging Face repo id，例如 `Qwen/Qwen3-4B-AWQ` |
+| 模型 | 文本对话：任何 Hugging Face repo id，例如 `Qwen/Qwen3-4B-AWQ`；或文本生成视频：FastWan 1.3B（8 GB 显卡），选了才下载并转换（[英文说明](docs/VIDEO_MODEL.md)） |
 | 端口 | `50007` 网页、`50006` 网关、`8100` vLLM-Omni —— 也可自定义 |
 
 模型管理随时都能从同一个脚本进入：

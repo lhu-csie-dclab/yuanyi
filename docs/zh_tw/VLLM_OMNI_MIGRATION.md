@@ -57,7 +57,8 @@ vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deplo
   - `Dockerfile` 建置成功。下載加解壓縮期間約用掉 41 GB 磁碟，建議先預留 45 GB 以上。
   - `Qwen3-4B-AWQ`（不帶 `--omni`）約 170 秒載入完成。一般對話、串流與工具呼叫，直連 `:8100` 與經閘道 `:50006` 都正常。
   - `Video-Depth-Anything-Small`（帶 `--omni`）上傳影片到 `/v1/videos/depth`，直連與經閘道取得的影片完全相同。這個模型只有一個 `.pth` 檔，`auto` 判斷不出來，必須設定 `omni_mode: "on"`。
-- 尚未進行：`POST /v1/videos` 的文字生成影片（該機器的顯存與磁碟不足）、多節點經 Hub 轉發影音請求、`Dockerfile.vllm` 的 Docker Mode，以及用 `install.sh` 實際安裝。
+- `FastWan 1.3B` 文字生成影片：以測試容器手動帶入第 9 節的參數與修改檔，直連與經閘道都成功。
+- 尚未進行：由 yuanyi 自己啟動 FastWan（第 9 節的整合後版本）、多節點經 Hub 轉發影音請求、`Dockerfile.vllm` 的 Docker Mode，以及用 `install.sh` 實際安裝。
 
 ## 6. 原本就存在、本次未處理的問題
 
@@ -78,3 +79,12 @@ vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deplo
 - `p2p.go`：影音請求在節點間的逾時由 60 秒放寬為 15 分鐘，並計入推論次數；對話仍是 60 秒。
 
 用法與限制見 [`GATEWAY_PROXY.md`](GATEWAY_PROXY.md)。
+
+## 9. 後續追加：8 GB 顯卡文字生成影片
+
+另外要求的選用功能，預設模型與文字模型的啟動方式不變。使用方式見 [`VIDEO_MODEL.md`](VIDEO_MODEL.md)。
+
+- `fastwan/`（新增）：模型下載與轉換、8 位元文字編碼器、映像修改程式。
+- `Dockerfile`、`Dockerfile.vllm`：建置時加入 8 位元文字編碼器的載入程式，不包含模型。
+- `engine_args.go`、`runner.go`：偵測到轉換後的模型時加上省顯存參數；All-in-One 模式不為它啟動 Ray。
+- `install.sh`：安裝時可選文字對話或文字生成影片，選了才下載並轉換；模型選單也可下載。
