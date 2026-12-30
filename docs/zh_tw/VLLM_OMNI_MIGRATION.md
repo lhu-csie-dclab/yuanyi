@@ -88,6 +88,7 @@ vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deplo
 - `Dockerfile`、`Dockerfile.vllm`：建置時加入 8 位元文字編碼器的載入程式，不包含模型。
 - `engine_args.go`、`runner.go`：偵測到轉換後的模型時加上省顯存參數；All-in-One 模式不為它啟動 Ray。
 - `install.sh`：安裝時可選文字對話或文字生成影片，選了才下載並轉換；模型選單也可下載。
+- `video_defaults.go`（新檔，附測試）、`media_proxy.go`、`p2p.go`：只對這個模型補正無法使用的尺寸與缺少的長度，讓 Open WebUI 的影片工具可以使用。
 
 ## 10. 後續追加：還原舊版節點遺失的工具呼叫
 

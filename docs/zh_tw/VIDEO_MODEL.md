@@ -27,6 +27,8 @@ curl http://localhost:50006/v1/videos/<id>                             # 等到 
 curl -o out.mp4 http://localhost:50006/v1/videos/<id>/content
 ```
 
+Open WebUI 等工具送來的請求常帶有無法使用的尺寸（如 `1080p`）或沒有長度。節點會在送進引擎前補正，只對這個模型生效（`video_defaults.go`）：尺寸不是「寬x高」或像素超過 832x480 時改為 832x480；沒有 `fps` 時用 16；沒有長度，或 `seconds` 換算超過 81 格時，用 81 格。可用的值會保留，明確指定的 `num_frames` 不會被縮短。
+
 ## 做法
 
 - `fastwan/build_model.py`：串流下載原始檔並核對 SHA-256，文字編碼器存成 8 位元，其餘存成 16 位元。

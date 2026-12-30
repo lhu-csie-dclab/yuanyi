@@ -490,6 +490,12 @@ func (n *NetworkNode) setupStreams() {
 			})
 		}
 
+		if targetPort == uint16(n.app.Config.VLLM.Port) {
+			if err := adjustVideoRequest(n.app, req); err != nil {
+				return // 對方中斷了上傳
+			}
+		}
+
 		client := &http.Client{Timeout: 60 * time.Second}
 		if isMediaPath(req.URL.Path) {
 			client.Timeout = mediaTunnelTimeout // 影片生成與下載常超過 60 秒

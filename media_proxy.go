@@ -104,6 +104,9 @@ func localEnginePort(app *App) int {
 type localMediaTransport struct{ app *App }
 
 func (t localMediaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := adjustVideoRequest(t.app, req); err != nil {
+		return nil, &mediaError{http.StatusBadRequest, "Failed to read request body"}
+	}
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if req.Method == http.MethodPost {
 		ok := err == nil && resp.StatusCode < 400

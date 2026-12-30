@@ -30,6 +30,12 @@ curl http://localhost:50006/v1/videos/<id>                             # wait fo
 curl -o out.mp4 http://localhost:50006/v1/videos/<id>/content
 ```
 
+Requests from tools such as Open WebUI often carry an unusable size ("1080p") or no length. For this
+model only, the node corrects them before they reach the engine (`video_defaults.go`): a size that is
+not WIDTHxHEIGHT or has more pixels than 832x480 becomes 832x480, a missing `fps` becomes 16, and a
+missing length, or `seconds` beyond 81 frames, becomes 81 frames. Usable values are kept, and an
+explicit `num_frames` is never shortened.
+
 ## How it fits
 
 - `fastwan/build_model.py` streams the original files, verifies their SHA-256, stores the text encoder

@@ -77,7 +77,8 @@ Proxies low-level KV cache transfers between nodes over `/mooncake_kv/{peer_id}/
 ## 🎬 Video, Speech and Image Endpoints (`media_proxy.go`)
 
 `/v1/videos`, `/v1/audio/*` and `/v1/images/*` are forwarded to the engine unchanged (method, form
-upload, binary response). They need a model started with `--omni`.
+upload, binary response), except that the FastWan video model gets unusable sizes and lengths corrected
+(see [`VIDEO_MODEL.md`](VIDEO_MODEL.md)). They need a model started with `--omni`.
 
 ```
 curl -F prompt="a cat" http://localhost:50006/v1/videos                    # returns an id
