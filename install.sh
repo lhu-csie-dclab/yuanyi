@@ -45,6 +45,8 @@ REPO_BRANCH="vllm-to-omni"
 
 # Defaults. Every one of these can be overridden interactively during install.
 DEFAULT_MODEL="Qwen/Qwen3-4B-AWQ"
+# Optional text-to-video model. Never downloaded unless picked; converted to fit an 8 GB GPU.
+VIDEO_MODEL="FastVideo/FastWan-QAD-FP8-1.3B"
 DEFAULT_BOOTSTRAP="/dns4/host1.niveec.com/tcp/50004/p2p/12D3KooWBaeTNHHUc1RAePLbYJWvxy9xJXBVyYyW5aEY5hNWfzAh"
 DEFAULT_WEB_PORT=50007
 DEFAULT_PROXY_PORT=50006
@@ -352,6 +354,45 @@ setup_swarm_key() {
 # Local directory name for a Hugging Face repo id, e.g. Qwen/Qwen3-4B-AWQ -> Qwen3-4B-AWQ
 model_dirname() { printf '%s' "${1##*/}"; }
 
+# build_video_model <dest> -- downloads VIDEO_MODEL and converts it for 8 GB GPUs.
+#
+# The conversion needs PyTorch, so it runs inside this node's own image, which is therefore
+# built first. The source (about 29 GB) is streamed and converted on the fly, so only the
+# 8.9 GB result touches the disk. Work happens in a hidden directory that the model menus do
+# not list, and is kept on failure so that running it again skips the finished parts.
+build_video_model() {
+  local dest="$1" partial kit image free_kb ram_kb
+  kit="$INSTALL_DIR/fastwan"
+  partial="$(dirname "$dest")/.$(basename "$dest").partial"
+  [ -n "${INSTALL_DIR:-}" ] && [ -f "$kit/build_model.py" ] ||
+    die "The video model needs the current version of this node. Run 'bash $0 install' first."
+
+  ram_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null)"
+  if [ -n "$ram_kb" ] && [ "$ram_kb" -lt 16000000 ]; then
+    warn "This machine has $((ram_kb / 1000000)) GB of RAM. Generating a video used up to 14.7 GB in our test, so it may run out."
+  fi
+
+  info "Building the node image first (the conversion runs inside it)"
+  ( cd "$INSTALL_DIR" && compose build ) || die "Image build failed."
+  image="$(cd "$INSTALL_DIR" && compose config --images 2>/dev/null | head -1 || true)"
+  [ -n "$image" ] || die "Could not determine the node image name."
+
+  mkdir -p "$partial"
+  # Checked after the image build, which itself uses a lot of disk. Counts what an earlier,
+  # interrupted run already wrote.
+  free_kb="$(( $(df -Pk "$partial" | awk 'NR==2 {print $4}') + $(du -sk "$partial" | cut -f1) ))"
+  [ "$free_kb" -ge 9500000 ] ||
+    die "The video model needs about 9.5 GB of free disk in $(dirname "$dest"); only $((free_kb / 1000000)) GB is available."
+
+  info "Downloading and converting $VIDEO_MODEL (about 29 GB to download, 8.9 GB kept)"
+  docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+    -v "$kit:/kit:ro" -v "$partial:/out" --entrypoint python3 "$image" /kit/build_model.py --out /out ||
+    die "Conversion failed. Run it again to continue; finished parts are kept in $partial"
+
+  rmdir "$dest" 2>/dev/null || true
+  mv "$partial" "$dest"
+}
+
 # fetch_model_weights <repo> <dest> -- the one place that actually pulls weights, used by
 # both do_install() and the models-menu download_model() so they can't drift out of sync
 # (they used to have separate copies; only one of them warned about missing git-lfs).
@@ -366,6 +407,10 @@ model_dirname() { printf '%s' "${1##*/}"; }
 # before calling it done.
 fetch_model_weights() {
   local repo="$1" dest="$2"
+  if [ "$repo" = "$VIDEO_MODEL" ]; then
+    build_video_model "$dest"
+    return
+  fi
   mkdir -p "$dest"
 
   if have huggingface-cli; then
@@ -446,6 +491,8 @@ download_model() {
   echo "Enter any Hugging Face repo id, for example:"
   echo "    Qwen/Qwen3-4B-AWQ            Qwen/Qwen2.5-7B-Instruct-AWQ"
   echo "    meta-llama/Llama-3.1-8B      mistralai/Mistral-7B-Instruct-v0.3"
+  echo "Text-to-video for 8 GB GPUs (converted automatically):"
+  echo "    $VIDEO_MODEL"
   echo
   local repo dest
   repo="$(ask "Model repo id" "$DEFAULT_MODEL")"
@@ -762,11 +809,21 @@ do_install() {
     MODEL_DIR="${MODEL_DIR/#\~/$HOME}"
     mkdir -p "$MODEL_DIR"
 
+    echo
+    echo "What should this node serve?"
+    echo "  1) Text chat      - any Hugging Face model, $DEFAULT_MODEL by default"
+    echo "  2) Text-to-video  - FastWan 1.3B, 832x480, 5 s clips. Needs 8 GB VRAM, 16 GB RAM or more,"
+    echo "                      about 29 GB of download and 8.9 GB of disk"
     local repo
-    repo="$(ask "Hugging Face model to use" "$DEFAULT_MODEL")"
+    if [ "$(ask "Choice" "1")" = "2" ]; then
+      repo="$VIDEO_MODEL"
+    else
+      repo="$(ask "Hugging Face model to use" "$DEFAULT_MODEL")"
+    fi
     MODEL_NAME="$(model_dirname "$repo")"
     MODEL_PATH="$MODEL_DIR/$MODEL_NAME"
-    GPU_UTIL="$(ask "GPU memory utilization (fraction of TOTAL VRAM)" "0.9")"
+    # The video model manages GPU memory itself and ignores this setting.
+    [ "$repo" = "$VIDEO_MODEL" ] || GPU_UTIL="$(ask "GPU memory utilization (fraction of TOTAL VRAM)" "0.9")"
 
     if [ -d "$MODEL_PATH" ] && [ -n "$(ls -A "$MODEL_PATH" 2>/dev/null)" ]; then
       ok "Model already present: $MODEL_PATH"
@@ -822,7 +879,11 @@ do_install() {
   echo "  Directory : $INSTALL_DIR"
   echo "  Models    : $MODEL_DIR"
   echo "  Dashboard : http://localhost:$WEB_PORT"
-  echo "  Gateway   : http://localhost:$PROXY_PORT/v1/chat/completions"
+  if [ "$RELAY_ONLY" != "true" ] && [ "$MODEL_NAME" = "$(model_dirname "$VIDEO_MODEL")" ]; then
+    echo "  Gateway   : http://localhost:$PROXY_PORT/v1/videos"
+  else
+    echo "  Gateway   : http://localhost:$PROXY_PORT/v1/chat/completions"
+  fi
   [ "$RELAY_ONLY" = "true" ] && echo "  Role      : relay-only (no local inference)"
   echo
   echo "  Logs   : cd $INSTALL_DIR && docker compose logs -f"
@@ -946,7 +1007,7 @@ models_menu() {
     load_state; MODEL_DIR="${MODEL_DIR:-$DEFAULT_MODEL_DIR}"
     list_models || true
     echo
-    echo "  1) Download a model from Hugging Face"
+    echo "  1) Download a model from Hugging Face (text or video)"
     echo "  2) Switch active model"
     echo "  3) Delete a model"
     echo "  4) Back"
