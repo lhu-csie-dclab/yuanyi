@@ -60,3 +60,15 @@ func TestBuildServeArgs(t *testing.T) {
 		t.Errorf("omni model: got %v", got)
 	}
 }
+
+func TestIsLowMemoryVideoModel(t *testing.T) {
+	dir := t.TempDir()
+	if isLowMemoryVideoModel(dir) {
+		t.Error("a model without the 8-bit text encoder must keep its normal arguments")
+	}
+	os.Mkdir(filepath.Join(dir, "text_encoder"), 0o755)
+	os.WriteFile(filepath.Join(dir, "text_encoder", "umt5_quant.safetensors"), nil, 0o644)
+	if !isLowMemoryVideoModel(dir) {
+		t.Error("the converted FastWan model must get the low-memory arguments")
+	}
+}

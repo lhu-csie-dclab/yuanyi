@@ -135,6 +135,8 @@ func (r *Runner) startVLLMContainer(ctx context.Context) {
 		return
 	}
 
+	lowMemoryVideo := omni && isLowMemoryVideoModel(modelPath)
+
 	// 步驟 2: 強制刪除上次未關閉的舊容器
 	r.app.TUI.AddVLLMLog(fmt.Sprintf("[System] 正在強制關閉並移除舊容器 (%s)...", containerName))
 	exec.Command("docker", "rm", "-f", containerName).Run()
@@ -208,9 +210,17 @@ func (r *Runner) startVLLMContainer(ctx context.Context) {
 			"-e", "MOONCAKE_CONFIG_PATH=/data/mooncake.json",
 			"-e", fmt.Sprintf("VLLM_MOONCAKE_BOOTSTRAP_PORT=%d", bootstrapPort),
 			"-e", fmt.Sprintf("VLLM_MOONCAKE_ABORT_REQUEST_TIMEOUT=%d", cfg.VLLM.MooncakeAbortRequestTimeout),
-			containerName, vllmOmniBinary,
 		}
+		if lowMemoryVideo {
+			for _, env := range lowMemoryVideoEnv {
+				execArgs = append(execArgs, "-e", env)
+			}
+		}
+		execArgs = append(execArgs, containerName, vllmOmniBinary)
 		execArgs = append(execArgs, buildServeArgs(cfg.VLLM, "/data/model", omni)...)
+		if lowMemoryVideo {
+			execArgs = append(execArgs, lowMemoryVideoArgs...)
+		}
 		execCmd := exec.CommandContext(ctx, "docker", execArgs...)
 
 		stdout, err := execCmd.StdoutPipe()
@@ -283,28 +293,34 @@ func (r *Runner) startVLLMDirectly(ctx context.Context) {
 		return
 	}
 
-	// 步驟 1: 啟動 Ray Head 節點
-	r.app.TUI.AddVLLMLog("[System] 正在啟動 Ray Head 節點 (Direct Mode)...")
-	r.rayCmd = exec.CommandContext(ctx, rayBinary, "start", "--head",
-		"--dashboard-host", "0.0.0.0", "--dashboard-port", "8275", "--port", "6389", "--disable-usage-stats", "--block")
+	// 這個影片模型只用一張顯卡，不需要 Ray；它的主記憶體最高約用到 14.7 GB，省下 Ray 的用量。
+	lowMemoryVideo := omni && isLowMemoryVideoModel(modelPath)
+	if !lowMemoryVideo {
+		// 步驟 1: 啟動 Ray Head 節點
+		r.app.TUI.AddVLLMLog("[System] 正在啟動 Ray Head 節點 (Direct Mode)...")
+		r.rayCmd = exec.CommandContext(ctx, rayBinary, "start", "--head",
+			"--dashboard-host", "0.0.0.0", "--dashboard-port", "8275", "--port", "6389", "--disable-usage-stats", "--block")
 
-	prepareProcessTree(r.rayCmd)
+		prepareProcessTree(r.rayCmd)
 
-	if err := r.rayCmd.Start(); err != nil {
-		r.app.TUI.AddVLLMLog(fmt.Sprintf("[Error] 啟動 Ray 失敗: %v", err))
-		return
-	}
-	if err := superviseProcessTree(r.rayCmd); err != nil {
-		r.app.TUI.AddVLLMLog(fmt.Sprintf("[Warning] 無法納管 Ray 行程樹（結束時可能殘留孤兒行程）: %v", err))
+		if err := r.rayCmd.Start(); err != nil {
+			r.app.TUI.AddVLLMLog(fmt.Sprintf("[Error] 啟動 Ray 失敗: %v", err))
+			return
+		}
+		if err := superviseProcessTree(r.rayCmd); err != nil {
+			r.app.TUI.AddVLLMLog(fmt.Sprintf("[Warning] 無法納管 Ray 行程樹（結束時可能殘留孤兒行程）: %v", err))
+		}
 	}
 
 	// 背景 Goroutine 負責後續 vLLM 的啟動與日誌掃描
 	go func() {
-		r.app.TUI.AddVLLMLog("[System] 等待 Ray 初始化 (sleep 3)...")
-		select {
-		case <-time.After(3 * time.Second):
-		case <-ctx.Done():
-			return
+		if !lowMemoryVideo {
+			r.app.TUI.AddVLLMLog("[System] 等待 Ray 初始化 (sleep 3)...")
+			select {
+			case <-time.After(3 * time.Second):
+			case <-ctx.Done():
+				return
+			}
 		}
 
 		bootstrapPort := cfg.VLLM.MooncakeBootstrapPort
@@ -314,7 +330,11 @@ func (r *Runner) startVLLMDirectly(ctx context.Context) {
 
 		r.app.TUI.AddVLLMLog(fmt.Sprintf("[System] 正在啟動 vLLM-Omni 服務 (模型: %s, 角色: %s, 埠: %d)...", cfg.VLLM.ModelName, cfg.VLLM.KVRole, cfg.VLLM.Port))
 
-		r.vllmCmd = exec.CommandContext(ctx, vllmOmniBinary, buildServeArgs(cfg.VLLM, modelPath, omni)...)
+		serveArgs := buildServeArgs(cfg.VLLM, modelPath, omni)
+		if lowMemoryVideo {
+			serveArgs = append(serveArgs, lowMemoryVideoArgs...)
+		}
+		r.vllmCmd = exec.CommandContext(ctx, vllmOmniBinary, serveArgs...)
 
 		r.vllmCmd.Env = append(os.Environ(),
 			fmt.Sprintf("PLACEMENT_GROUP_BUNDLE_STRATEGY=%s", cfg.VLLM.PlacementGroupBundleStrategy),
@@ -323,6 +343,9 @@ func (r *Runner) startVLLMDirectly(ctx context.Context) {
 			fmt.Sprintf("VLLM_MOONCAKE_BOOTSTRAP_PORT=%d", bootstrapPort),
 			fmt.Sprintf("VLLM_MOONCAKE_ABORT_REQUEST_TIMEOUT=%d", cfg.VLLM.MooncakeAbortRequestTimeout),
 		)
+		if lowMemoryVideo {
+			r.vllmCmd.Env = append(r.vllmCmd.Env, lowMemoryVideoEnv...)
+		}
 
 		stdout, err := r.vllmCmd.StdoutPipe()
 		if err != nil {

@@ -54,6 +54,28 @@ func useOmniPipeline(mode, modelDir string) (bool, error) {
 	return strings.Contains(modelType, "omni") || strings.Contains(modelType, "tts"), nil
 }
 
+// isLowMemoryVideoModel 判斷模型是否為 fastwan/build_model.py 產生的 8 GB 顯卡影片模型。
+// 依檔案判斷而不另設選項，切換模型時就不必同時改設定檔。
+func isLowMemoryVideoModel(modelDir string) bool {
+	_, err := os.Stat(filepath.Join(modelDir, "text_encoder", "umt5_quant.safetensors"))
+	return err == nil
+}
+
+// lowMemoryVideoArgs 讓文字編碼器與影片模型輪流使用顯存，並分塊解碼影片。
+// 這組參數與環境變數在 8 GB 顯卡上實測過 (832x480、5 秒，顯存最高約 6.4 GB)。
+var lowMemoryVideoArgs = []string{
+	"--dtype", "float16",
+	"--enforce-eager",
+	"--vae-use-tiling",
+	"--diffusion-offload-config", `{"mode":"module","components":["dit","text_encoder"]}`,
+}
+
+var lowMemoryVideoEnv = []string{
+	"PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
+	"VLLM_WORKER_MULTIPROC_METHOD=spawn",
+	"HF_HUB_OFFLINE=1", // 模型檔案都在本機
+}
+
 // buildServeArgs 組出 `vllm-omni` 之後的參數，Docker 與 All-in-One 兩種模式共用。
 // 文字模型的參數與改用 vLLM-Omni 之前完全相同。
 func buildServeArgs(cfg VLLMConfig, modelPath string, omni bool) []string {

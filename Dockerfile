@@ -46,6 +46,11 @@ FROM vllm/vllm-omni:v0.34.0
 # "adag" extra, it pulls cupy-cuda12x over the image's cupy-cuda13x.
 RUN uv pip install --system --no-cache "ray[default]"
 
+# Adds the loader for the optional 8 GB text-to-video model. The model itself is not included:
+# install.sh downloads it only when the user picks it.
+COPY fastwan/patch_vllm_omni.py fastwan/umt5_quant.py /tmp/fastwan/
+RUN python3 /tmp/fastwan/patch_vllm_omni.py && rm -r /tmp/fastwan
+
 # The base image runs as root. docker-compose.yml drops every capability, and root without
 # CAP_DAC_OVERRIDE cannot write the bind-mounted config.json owned by the host user, so run
 # as uid 1000 like the previous runtime image did.
