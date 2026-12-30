@@ -7,6 +7,10 @@
 > 名额，而不只是本机是否健康：单一请求仍走本机快速路径，但并发的第二笔请求会直接分派给远端
 > Peer。完整英文版：[`docs/GATEWAY_PROXY.md`](../GATEWAY_PROXY.md)。
 
+> [!NOTE]
+> 旧版节点（2026-11-25 之前）会丢失 Qwen3 的工具调用，客户端看到空白回复。客户端所连接的节点会在
+> Mode 1 下自动还原（`tool_call_repair.go`）；Mode 2 与 Hub 没有这项处理。
+
 ---
 
 ## 🎬 视频、语音、图片端点（`media_proxy.go`）

@@ -205,7 +205,7 @@ func (d *LocalDispatcher) streamToPeer(ctx context.Context, peerIDStr string, pa
 // Response Headers（包含真正的 text/event-stream）並即時 pipe body，做法對齊本機直通
 // 的 proxyToLocalVLLMDirect。僅用於 PD-Together 模式的 P2P 備援路徑；P/D 分離模式的
 // Prefill/Decode 階段仍需要讀取完整回應做判斷，繼續使用會緩衝的 streamToPeer。
-func (d *LocalDispatcher) streamToPeerDirect(ctx context.Context, w http.ResponseWriter, peerIDStr string, path string, reqBytes []byte) bool {
+func (d *LocalDispatcher) streamToPeerDirect(ctx context.Context, w http.ResponseWriter, peerIDStr string, path string, reqBytes []byte, repairTools bool) bool {
 	pid, err := peer.Decode(peerIDStr)
 	if err != nil {
 		d.app.TUI.AddLog("[WARN]", fmt.Sprintf("P2P 遠端節點 %s.. peer.Decode 失敗: %v", peerIDStr[:8], err))
@@ -268,6 +268,19 @@ func (d *LocalDispatcher) streamToPeerDirect(ctx context.Context, w http.Respons
 		return false
 	}
 
+	repairTools = repairTools && resp.StatusCode == http.StatusOK
+	isStream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	if repairTools && !isStream {
+		data, err := io.ReadAll(resp.Body)
+		if err != nil {
+			d.app.TUI.AddLog("[WARN]", fmt.Sprintf("P2P 遠端節點 %s.. 讀取回應失敗: %v", peerIDStr[:8], err))
+			return false
+		}
+		data = repairToolResponse(data)
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+		resp.Header.Set("Content-Length", strconv.Itoa(len(data)))
+	}
+
 	// 原封不動地複製所有 Response Headers (包含 Content-Type: text/event-stream 等)
 	for k, vv := range resp.Header {
 		for _, v := range vv {
@@ -279,6 +292,14 @@ func (d *LocalDispatcher) streamToPeerDirect(ctx context.Context, w http.Respons
 
 	// 透明 Pipe：直接將遠端節點的回應串流 pipe 給客戶端，零緩衝
 	flusher, canFlush := w.(http.Flusher)
+	if repairTools && isStream {
+		repairToolStream(resp.Body, func(event []byte) {
+			w.Write(event)
+			if canFlush {
+				flusher.Flush()
+			}
+		})
+	}
 	buf := make([]byte, 4096)
 	for {
 		n, readErr := resp.Body.Read(buf)
@@ -658,6 +679,12 @@ func (d *LocalDispatcher) handleProxyRequest(w http.ResponseWriter, r *http.Requ
 		// 多於 3，而 round-robin 前幾次剛好選到當下不可達的節點時，就會在還有其他健康節點
 		// 沒被嘗試過的情況下直接放棄並回 502。以節點數為下限，確保輪完一圈才判定失敗。
 		peerAttempts := maxRetries
+
+		// 舊版節點會遺失工具呼叫，由這裡還原 (見 tool_call_repair.go)
+		peerBytes, repairTools := reqBytes, wantsToolRepair(reqData)
+		if repairTools {
+			peerBytes = toolRepairRequest(reqData)
+		}
 		if len(peerIDs) > peerAttempts {
 			peerAttempts = len(peerIDs)
 		}
@@ -676,7 +703,7 @@ func (d *LocalDispatcher) handleProxyRequest(w http.ResponseWriter, r *http.Requ
 				// 它本來就會透過 Kademlia DHT／Circuit Relay／打洞去找路徑，找不到才是
 				// 真正的失敗，由下面 streamToPeerDirect 的回傳值與重試機制處理。
 				d.app.TUI.AddLog("[PROXY]", fmt.Sprintf("P2P 備援轉發 %s -> 遠端節點: %s (嘗試 %d/%d)", modelName, targetPeerID[:8], attempt, peerAttempts))
-				if d.streamToPeerDirect(r.Context(), w, targetPeerID, r.URL.Path, reqBytes) {
+				if d.streamToPeerDirect(r.Context(), w, targetPeerID, r.URL.Path, peerBytes, repairTools) {
 					return // 成功：已直接 pipe 遠端節點的回應給客戶端
 				}
 				time.Sleep(200 * time.Millisecond)

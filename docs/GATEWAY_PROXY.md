@@ -45,6 +45,14 @@ LocalDispatcher (proxy.go :50006)
   is still in flight finds the slot already taken and is dispatched to a P2P peer instead of
   queueing behind it — the decision is **local availability**, not just local health.
 
+### 4. Lost Tool Calls From Older Peers (`tool_call_repair.go`)
+- Peers started before 2026-11-25 use the wrong tool parser for Qwen3: they drop the tool call when
+  streaming (the client sees an empty reply) and leave it as raw `<tool_call>` text otherwise.
+- For chat requests with `tools` and an automatic `tool_choice`, the gateway asks the peer for
+  `logprobs` and `return_token_ids`, rebuilds the call from them, and removes both from the reply.
+  Text still streams live, and calls the peer did parse are left alone.
+- Applies in Mode 1 on the node the client connects to. Mode 2 and the Hub do not do this.
+
 ---
 
 ## ⚙️ Scheduling Modes

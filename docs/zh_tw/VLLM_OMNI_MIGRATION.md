@@ -88,3 +88,12 @@ vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deplo
 - `Dockerfile`、`Dockerfile.vllm`：建置時加入 8 位元文字編碼器的載入程式，不包含模型。
 - `engine_args.go`、`runner.go`：偵測到轉換後的模型時加上省顯存參數；All-in-One 模式不為它啟動 Ray。
 - `install.sh`：安裝時可選文字對話或文字生成影片，選了才下載並轉換；模型選單也可下載。
+
+## 10. 後續追加：還原舊版節點遺失的工具呼叫
+
+Open WebUI 呼叫工具（例如生成影片）時回覆空白，原因是部分節點仍以 `qwen3_coder` 解析器啟動，Qwen3 的工具呼叫會被吃掉。`main` 自 995bd1a 起已改用 `hermes`，這裡處理的是尚未更新的節點。
+
+- `tool_call_repair.go`（新檔，附測試）：由收到請求的閘道還原工具呼叫。
+- `proxy.go`：轉給遠端節點時套用；沒有 `tools` 的對話不變。
+
+說明見 [`GATEWAY_PROXY.md`](GATEWAY_PROXY.md)。
