@@ -1,5 +1,8 @@
 # Yuanyi Client - Benchmark & Stress Test Results
 
+> [!NOTE]
+> Recorded on the previous plain-vLLM runtime. Not repeated on vLLM-Omni yet.
+
 This document presents the official benchmark performance metrics for Yuanyi Client Swarm, evaluated using **[NVIDIA AIPerf Benchmark Suite](https://github.com/ai-dynamo/aiperf)** (`https://github.com/ai-dynamo/aiperf`).
 
 ---

@@ -41,6 +41,11 @@ type VLLMConfig struct {
 	MooncakeAbortRequestTimeout  int     `json:"mooncake_abort_request_timeout"`
 	AttentionBackend             string  `json:"attention_backend"`
 	PlacementGroupBundleStrategy string  `json:"placement_group_bundle_strategy"`
+	// OmniMode selects the vLLM-Omni multi-stage/diffusion engine (`--omni`): "auto" (default
+	// when empty), "on" or "off". DeployConfig is an optional per-stage YAML for it: a name
+	// bundled with vLLM-Omni, or a path visible to the engine. Both are ignored on Windows.
+	OmniMode     string `json:"omni_mode,omitempty"`
+	DeployConfig string `json:"deploy_config,omitempty"`
 }
 
 // P2PConfig holds configuration for libp2p bootstrap nodes.

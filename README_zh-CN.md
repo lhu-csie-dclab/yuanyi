@@ -8,8 +8,8 @@
 [![Security Scan](https://github.com/lhu-csie-dclab/yuanyi/actions/workflows/security.yml/badge.svg)](https://github.com/lhu-csie-dclab/yuanyi/actions)
 [![Go Version](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat&logo=go)](https://golang.org)
 [![CUDA Version](https://img.shields.io/badge/CUDA-13.0+-76B900?style=flat&logo=nvidia)](https://developer.nvidia.com/cuda-toolkit)
-[![vLLM Support](https://img.shields.io/badge/vLLM-v0.20.1+-FF6F00?style=flat)](https://github.com/vllm-project/vllm)
-[![Mooncake Transfer Engine](https://img.shields.io/badge/Mooncake-v0.3.10.post2-red?style=flat)](https://github.com/kvcache-ai/Mooncake)
+[![vLLM-Omni](https://img.shields.io/badge/vLLM--Omni-v0.34.0-FF6F00?style=flat)](https://github.com/vllm-project/vllm-omni)
+[![Mooncake Transfer Engine](https://img.shields.io/badge/Mooncake-v0.3.14+-red?style=flat)](https://github.com/kvcache-ai/Mooncake)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 一个去中心化的 P2P LLM 推理网络——**任何有 GPU 的人都能贡献算力**，**任何有网络的人都能使用大语言模型**——无论是在家里、在数据中心、还是用手机移动网络。
@@ -62,9 +62,9 @@
 - **[📦 Master App 容器规范 (`docs/zh_cn/APP_CONTAINER.md`)](docs/zh_cn/APP_CONTAINER.md)**：`app.go` 主容器结构体、依赖注入、启动与关机顺序。
 - **[⚙️ 配置管理与参数手册 (`docs/zh_cn/CONFIG.md`)](docs/zh_cn/CONFIG.md)**：`config.go`、`config.json`、`.env.example` 与 `mooncake.json` 的完整指南。
 - **[🌐 P2P 网络与 Swarm Key 手册 (`docs/zh_cn/P2P_NETWORK.md`)](docs/zh_cn/P2P_NETWORK.md)**：`p2p.go`、Badger DB Peerstore、GossipSub、VIP 代理与 `swarm.key` 密钥生成教程。
-- **[🔀 OpenAI API 网关与代理手册 (`docs/zh_cn/GATEWAY_PROXY.md`)](docs/zh_cn/GATEWAY_PROXY.md)**：`proxy.go` 本地优先透明 SSE 流式传输、vLLM 健康检查与 P/D 调度器。
-- **[🏃 进程管理与 Docker 堆栈手册 (`docs/zh_cn/RUNNER_DOCKER.md`)](docs/zh_cn/RUNNER_DOCKER.md)**：`runner.go`、`Dockerfile`、`docker-compose.yml` 与 Ray/vLLM 编排。
-- **[📊 系统遥测与指标手册 (`docs/zh_cn/TELEMETRY_SYS.md`)](docs/zh_cn/TELEMETRY_SYS.md)**：`sys.go`、vLLM Prometheus 数据爬虫、NVML 显卡遥测与 `stats.json` 存档。
+- **[🔀 OpenAI API 网关与代理手册 (`docs/zh_cn/GATEWAY_PROXY.md`)](docs/zh_cn/GATEWAY_PROXY.md)**：`proxy.go` 本地优先透明 SSE 流式传输、vLLM-Omni 健康检查与 P/D 调度器。
+- **[🏃 进程管理与 Docker 堆栈手册 (`docs/zh_cn/RUNNER_DOCKER.md`)](docs/zh_cn/RUNNER_DOCKER.md)**：`runner.go`、`Dockerfile`、`docker-compose.yml` 与 Ray/vLLM-Omni 编排。
+- **[📊 系统遥测与指标手册 (`docs/zh_cn/TELEMETRY_SYS.md`)](docs/zh_cn/TELEMETRY_SYS.md)**：`sys.go`、vLLM-Omni Prometheus 数据爬虫、NVML 显卡遥测与 `stats.json` 存档。
 - **[🖥️ 终端 TUI 面板与 Web 仪表板手册 (`docs/zh_cn/DASHBOARD_UI.md`)](docs/zh_cn/DASHBOARD_UI.md)**：`tui.go`（4 分页终端面板、Headless 模式）与 `web.go`（`50007` 端口内嵌 Web Console）。
 - **[📈 NVIDIA AIPerf 压测数据报告 (`docs/zh_cn/test/BENCHMARK_RESULTS.md`)](docs/zh_cn/test/BENCHMARK_RESULTS.md)**：在 10 张 RTX A2000 8GB 显卡上进行 1 万次请求压测的官方数据。
 - **[🧬 多节点全新 Clone 与并发多卡测试 (`docs/zh_cn/test/MULTI_NODE_CLONE_TEST.md`)](docs/zh_cn/test/MULTI_NODE_CLONE_TEST.md)**：验证从零 `git clone` 部署到 2 台主机共 10 个独立节点后，10 张实体 GPU 各自真的在处理推理（单独测试与 10 台并发测试皆验证）。
@@ -93,12 +93,12 @@ flowchart TB
             GoAgent["PID 1: Go 客户端主控编排器 (app.go)"]
             
             subgraph GatewayLayer["OpenAI API 网关 (50006)"]
-                Dispatcher["LocalDispatcher (proxy.go)\n- 本地优先策略 (Local-First)\n- 透明 SSE 流式分发\n- vLLM 健康检查预热"]
+                Dispatcher["LocalDispatcher (proxy.go)\n- 本地优先策略 (Local-First)\n- 透明 SSE 流式分发\n- vLLM-Omni 健康检查预热"]
             end
             
             subgraph EngineLayer["本机推理引擎"]
                 RayHead["Ray Head Cluster (6389 / 8275)"]
-                VLLM["vLLM Engine (8100)\n- Qwen3 / Llama 模型\n- MooncakeConnector (8998)"]
+                VLLM["vLLM-Omni Engine (8100)\n- Qwen3 / Llama 模型\n- MooncakeConnector (8998)"]
             end
             
             subgraph Dashboards["监控界面"]
@@ -132,11 +132,11 @@ flowchart TB
 ## ✨ 核心特色 (Key Features)
 
 - **🚀 本地优先代理与零延迟 SSE 流式传输 (Local-First & Zero-Buffer SSE)**：
-  采用 `http.Flusher` 将传入的 HTTP 请求直接分发至本机 GPU 加速的 vLLM 引擎 (`http://127.0.0.1:8100`)。提供 0ms 网络额外开销与完全兼容于 `aiperf` 等压测工具的 Server-Sent Events (SSE) 流式传输。
-- **⚡ 原子级 vLLM 健康预热检查 (Atomic vLLM Readiness)**：
+  采用 `http.Flusher` 将传入的 HTTP 请求直接分发至本机 GPU 加速的 vLLM-Omni 引擎 (`http://127.0.0.1:8100`)。提供 0ms 网络额外开销与完全兼容于 `aiperf` 等压测工具的 Server-Sent Events (SSE) 流式传输。
+- **⚡ 原子级 vLLM-Omni 健康预热检查 (Atomic vLLM-Omni Readiness)**：
   后台任务每 5 秒轮询 `http://127.0.0.1:8100/health`。在开机 15-30 秒的模型加载预热期间自动抑制报错，若本机未就绪则自动平滑退回 P2P Swarm 远程 Peer 执行。
 - **📦 单一 All-in-One 容器化部署 (Single-Container All-in-One)**：
-  运行于多阶段 Docker 容器中。Go Agent 作为 **PID 1** 原生管理 Ray Head 与 vLLM 进程，无需挂载 `/var/run/docker.sock` 或宿主机 shell 脚本。
+  运行于多阶段 Docker 容器中。Go Agent 作为 **PID 1** 原生管理 Ray Head 与 vLLM-Omni 进程，无需挂载 `/var/run/docker.sock` 或宿主机 shell 脚本。
 - **🖥️ 双监控界面支持 (交互式 TUI 与 Headless 后台模式)**：
   搭载基于 `tview` 的 4 分页终端面板。自动检测无 TTY 环境（如容器或后台服务），自动切换至 Headless 后台模式。
 
@@ -148,7 +148,7 @@ flowchart TB
   任何节点都可以开启 `server_mode.enabled`，额外兼任原本独立中央服务器的角色：本机 SQLite 节点/排行榜数据库、GPU 算分、中央 P/D 派发器、Hub 专属仪表板。可以同时有多个 Hub 运行——每个 Hub 各自通过既有的 GossipSub 广播收敛出相同视图，没有单点故障。详见 [`docs/zh_cn/HUB_MODE.md`](docs/zh_cn/HUB_MODE.md)。
 
 - **🔀 纯中继模式（没有 GPU 也能贡献）**：
-  把 `server_mode.relay_only` 设为 `true`，就是**贡献网络带宽而非 GPU 算力**。节点会加入 Swarm 并提供 libp2p Circuit Relay 服务，让 NAT 后方的节点能通过它互连，但**完全不启动 Ray/vLLM —— 根本不需要显卡**。它会广播 `role: "relay"` 让其他节点派工作时自动跳过它，而它自己的网关照常运作，会把你的请求转发给有 GPU 的节点。由于中继转发的是**已加密**的流，别人的 Prompt 既不会在你的机器上执行，你也读不到内容。详见 [`docs/zh_cn/HUB_MODE.md`](docs/zh_cn/HUB_MODE.md)。
+  把 `server_mode.relay_only` 设为 `true`，就是**贡献网络带宽而非 GPU 算力**。节点会加入 Swarm 并提供 libp2p Circuit Relay 服务，让 NAT 后方的节点能通过它互连，但**完全不启动 Ray/vLLM-Omni —— 根本不需要显卡**。它会广播 `role: "relay"` 让其他节点派工作时自动跳过它，而它自己的网关照常运作，会把你的请求转发给有 GPU 的节点。由于中继转发的是**已加密**的流，别人的 Prompt 既不会在你的机器上执行，你也读不到内容。详见 [`docs/zh_cn/HUB_MODE.md`](docs/zh_cn/HUB_MODE.md)。
 
 ---
 
@@ -161,7 +161,7 @@ flowchart TB
 | **[`config.go`](config.go)** / **[`config.json`](config.json)** | 配置解析与实体网卡自动检测 | [⚙️ Config Guide (`docs/zh_cn/CONFIG.md`)](docs/zh_cn/CONFIG.md) |
 | **[`proxy.go`](proxy.go)** | OpenAI API 网关与 Local-First 代理 | [🔀 Gateway Proxy Guide (`docs/zh_cn/GATEWAY_PROXY.md`)](docs/zh_cn/GATEWAY_PROXY.md) |
 | **[`p2p.go`](p2p.go)** / **[`swarm.key.example`](swarm.key.example)** | libp2p 私网、GossipSub 与 VIP 代理 | [🌐 P2P Network & Key Guide (`docs/zh_cn/P2P_NETWORK.md`)](docs/zh_cn/P2P_NETWORK.md) |
-| **[`runner.go`](runner.go)** / **[`Dockerfile`](Dockerfile)** | Ray Head 与 vLLM 推理进程管理 | [🏃 Process & Docker Guide (`docs/zh_cn/RUNNER_DOCKER.md`)](docs/zh_cn/RUNNER_DOCKER.md) |
+| **[`runner.go`](runner.go)** / **[`Dockerfile`](Dockerfile)** | Ray Head 与 vLLM-Omni 推理进程管理 | [🏃 Process & Docker Guide (`docs/zh_cn/RUNNER_DOCKER.md`)](docs/zh_cn/RUNNER_DOCKER.md) |
 | **[`sys.go`](sys.go)** / **[`stats.json`](stats.json)** | 显卡 NVML 遥测与 Prometheus 爬虫 | [📊 Telemetry & Metrics Guide (`docs/zh_cn/TELEMETRY_SYS.md`)](docs/zh_cn/TELEMETRY_SYS.md) |
 | **[`tui.go`](tui.go)** / **[`web.go`](web.go)** / **[`web-ui/`](web-ui)** | TUI 终端面板与 Web 仪表板（Vue 3 + Vite + Tailwind）| [🖥️ User Interfaces Guide (`docs/zh_cn/DASHBOARD_UI.md`)](docs/zh_cn/DASHBOARD_UI.md) |
 | **`server_*.go`**（可选） | Hub 模式：节点数据库、算分、派发器、仪表板 | [🛰️ Hub Mode Guide (`docs/zh_cn/HUB_MODE.md`)](docs/zh_cn/HUB_MODE.md) |
@@ -176,7 +176,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **`50006`** | HTTP | OpenAI API Gateway | `config.json` (`proxy_port`) | Client API 入口点 (`/v1/chat/completions`, `/v1/models`) |
 | **`50007`** | HTTP | Web UI 仪表板 | `config.json` / `.env` (`CLIENT_WEB_PORT`) | Vue SPA + Stats API；开启 `server_mode.enabled` 时会出现 Cluster/Hub 分区（`/#/hub/*` hash 路由）|
-| **`8100`** | HTTP | vLLM Engine | `config.json` (`vllm.port`) | 本机 GPU vLLM 推理服务器端点 |
+| **`8100`** | HTTP | vLLM-Omni Engine | `config.json` (`vllm.port`) | 本机 GPU vLLM-Omni 推理服务器端点 |
 | **`8998`** | TCP/HTTP | Mooncake Engine | `config.json` (`mooncake_bootstrap_port`) | Mooncake KV Cache 传输控制与协商端口 |
 | **`6389`** | TCP | Python Ray Cluster | Ray Head (`--port`) | Ray 分布式执行 Head 节点端口 |
 | **`8275`** | HTTP | Python Ray Dashboard | Ray Head (`--dashboard-port`) | Ray 集群 Web 管理仪表板 |
@@ -202,8 +202,8 @@ bash install.sh
 | 安装目录 | root 身份为 `/opt/yuanyi-client`，否则 `~/yuanyi-client` |
 | 节点角色 | 推理节点，或**纯中继站**（不需要显卡） |
 | `swarm.key` | 粘贴既有密钥以加入现有 Swarm，或**留空自动生成新的** |
-| 模型 | 任何 Hugging Face repo id，例如 `Qwen/Qwen3-4B-AWQ` |
-| 端口 | `50007` 网页、`50006` 网关、`8100` vLLM —— 也可自定义 |
+| 模型 | 文本对话：任何 Hugging Face repo id，例如 `Qwen/Qwen3-4B-AWQ`；或文本生成视频：FastWan 1.3B（8 GB 显卡），选了才下载并转换（[英文说明](docs/VIDEO_MODEL.md)） |
+| 端口 | `50007` 网页、`50006` 网关、`8100` vLLM-Omni —— 也可自定义 |
 
 模型管理随时都能从同一个脚本进入：
 
@@ -277,7 +277,7 @@ docker --version
 ```
 
 > [!NOTE]
-> **内置包版本说明**：已内置官方 CUDA 13 Mooncake 传输引擎版本 `mooncake-transfer-engine-cuda13==0.3.10.post2`。
+> **内置包版本说明**：已内置官方 CUDA 13 Mooncake 传输引擎 `mooncake-transfer-engine-cuda13` >= 0.3.14，来自 `vllm/vllm-omni:v0.34.0` 基础镜像。
 
 ### 4. NVIDIA GPU Container Toolkit
 请确保已安装 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)，使 Docker 容器能访问显卡硬件。
@@ -476,6 +476,7 @@ uv pip install "transformers>=4.51.0,<5.0.0"
 Yuanyi Client Agent 基于以下卓越的开源项目构建而成：
 
 - **[vLLM](https://github.com/vllm-project/vllm)** - 高吞吐量与内存高效的 LLM 推理服务引擎。
+- **[vLLM-Omni](https://github.com/vllm-project/vllm-omni)** - 将 vLLM 扩展至语音、图片、视频与全模态模型；本项目在 Linux 上的推理运行环境。
 - **[vllm-windows](https://github.com/SystemPanic/vllm-windows)** (SystemPanic/vllm-windows) - 提供 Windows 平台专用的高性能 vLLM 编译构建与环境兼容性支持。
 - **[Mooncake](https://github.com/kvcache-ai/Mooncake)** - 以 KVCache 为中心的分离式 LLM 服务架构。
 - **[go-libp2p](https://github.com/libp2p/go-libp2p)** - 模块化 P2P 网络库。

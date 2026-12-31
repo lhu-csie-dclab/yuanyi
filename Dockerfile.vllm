@@ -1,12 +1,15 @@
 # Copyright 2026 LHU CSIE DCLAB (yuanyi) Authors.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Custom vLLM Runtime with Mooncake Transfer Engine (CUDA 13)
-#
-# NOTE: This image is based on NVIDIA AI Dynamo vLLM Runtime.
-# Use of that base image is subject to the NVIDIA Software License Agreement.
-# See: https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-software-license-agreement/
-FROM nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.2.1-cuda13
+# vLLM-Omni runtime with Ray and Mooncake (CUDA 13) for Docker Mode:
+#   docker build -f Dockerfile.vllm -t vllm-runtime-mooncake:latest .
+FROM vllm/vllm-omni:v0.34.0
 
-# Install Ray with adag and Mooncake CUDA 13 transfer engine
-RUN pip install --no-cache-dir "ray[default,adag]" "mooncake-transfer-engine-cuda13==0.3.10.post2"
+# Only Ray is added: the base image already ships Mooncake for CUDA 13. Do not add Ray's
+# "adag" extra, it pulls cupy-cuda12x over the image's cupy-cuda13x.
+RUN uv pip install --system --no-cache "ray[default]"
+
+# Adds the loader for the optional 8 GB text-to-video model. The model itself is not included:
+# install.sh downloads it only when the user picks it.
+COPY fastwan/patch_vllm_omni.py fastwan/umt5_quant.py /tmp/fastwan/
+RUN python3 /tmp/fastwan/patch_vllm_omni.py && rm -r /tmp/fastwan

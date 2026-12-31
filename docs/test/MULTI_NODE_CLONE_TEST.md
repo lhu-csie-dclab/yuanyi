@@ -1,5 +1,8 @@
 # Multi-Node Fresh-Clone Deployment & Concurrent Multi-GPU Test
 
+> [!NOTE]
+> Recorded on the previous plain-vLLM runtime. Not repeated on vLLM-Omni yet.
+
 This document records an end-to-end validation run: simulating a brand-new open-source user
 who clones this repository from GitHub, deploys it on multiple independent machines, and
 confirms both (a) that inference requests are actually served by distinct physical GPUs across

@@ -65,7 +65,7 @@ Two deployment paths:
 | Path | Use when | Host needs |
 | :--- | :--- | :--- |
 | **A — Docker (recommended)** | Normal deployment | Docker + NVIDIA Container Toolkit only |
-| **B — Native build** | Development, or no Docker available | Go 1.26+, Node.js 22+, Python/vLLM |
+| **B — Native build** | Development, or no Docker available | Go 1.26+, Node.js 22+, Python/vLLM-Omni |
 
 Path A needs **neither Go nor Node.js on the host** — the multi-stage `Dockerfile` builds the
 Vue dashboard and the Go binary inside the image. The verified cluster nodes have no host
@@ -179,7 +179,7 @@ cd -
 [BENCHMARK_RESULTS.md](../../test/BENCHMARK_RESULTS.md)). Note its **absolute** path — you need
 it next. It's text-only -- the Chat page's image attachment (see [README.md](../../../README.md))
 needs a vision-capable model (e.g. a Qwen-VL variant) to actually work; requests with an image
-attached against this model will fail with a "not a multimodal model" error from vLLM.
+attached against this model will fail with a "not a multimodal model" error from vLLM-Omni.
 
 ---
 
@@ -268,7 +268,7 @@ go build -o client .
 ./client
 ```
 
-You must also provide a local vLLM reachable on `vllm.port` (default `8100`), since this path
+You must also provide a local vLLM-Omni reachable on `vllm.port` (default `8100`), since this path
 does not manage containers for you.
 
 ---
@@ -276,7 +276,7 @@ does not manage containers for you.
 ## 10. Verify
 
 ```bash
-# vLLM engine
+# vLLM-Omni engine
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8100/health
 
 # OpenAI-compatible gateway
@@ -299,7 +299,7 @@ Dashboard: `http://<host>:50007`
 | `failed to open swarm.key` | The key was never created — see §6. The agent will not start without it. |
 | `failed to negotiate security protocol: incoming message was too large` | A **`swarm.key` mismatch**, not a network fault. libp2p reports a PSK mismatch this way. Compare `sha256sum swarm.key` against a working node. |
 | `docker: Error response ... could not select device driver` | NVIDIA Container Toolkit missing or Docker not restarted after `nvidia-ctk runtime configure`. Re-run §4 and verify with `docker run --rm --gpus all ubuntu:24.04 nvidia-smi`. |
-| vLLM exits during load / CUDA OOM | `vllm.gpu_memory_utilization` is a fraction of *total* VRAM, not free VRAM. Lower it, or free the GPU. |
+| vLLM-Omni exits during load / CUDA OOM | `vllm.gpu_memory_utilization` is a fraction of *total* VRAM, not free VRAM. Lower it, or free the GPU. |
 | `go build` fails on `embed web-ui/dist` | Path B only: `npm run build` was skipped. `web-ui/dist` must exist before `go build`. |
 | Container starts but GPU is idle | Confirm `deploy.resources.reservations.devices` survived any local `docker-compose.yml` edits, and that `nvidia-smi` works inside: `docker compose exec yuanyi-client nvidia-smi`. |
 | Peers never appear | Check `SERVER_ADDRESS` is reachable and the `swarm.key` matches. A node with no peers still serves inference locally — see §5 of the Windows test doc for that behaviour. |
@@ -326,5 +326,5 @@ needs real host networking, and NCCL needs host shared memory. See
 - [`docs/install/windows/README.md`](../windows/README.md) — native Windows deployment
 - [`docs/CONFIG.md`](../../CONFIG.md) — full configuration reference
 - [`docs/P2P_NETWORK.md`](../../P2P_NETWORK.md) — `swarm.key` format and mesh joining
-- [`docs/RUNNER_DOCKER.md`](../../RUNNER_DOCKER.md) — Docker/Ray/vLLM orchestration internals
+- [`docs/RUNNER_DOCKER.md`](../../RUNNER_DOCKER.md) — Docker/Ray/vLLM-Omni orchestration internals
 - [`docs/test/MULTI_NODE_CLONE_TEST.md`](../../test/MULTI_NODE_CLONE_TEST.md) — 10-node verified deployment

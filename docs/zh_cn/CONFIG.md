@@ -99,3 +99,12 @@ error opening hop stream to relay: protocols not supported: [/libp2p/circuit/rel
   "device_name": ""
 }
 ```
+
+---
+
+## 🧩 vLLM-Omni 专用设置（`vllm` 区块）
+
+- **`omni_mode`**（默认 `"auto"`）：模型目录有 `model_index.json`，或 `model_type` 含 `omni`／`tts` 时加上 `--omni`。其他 omni 模型（如 BAGEL）请设 `"on"`；`"off"` 一律以文本模型启动。
+- **`deploy_config`**（选填）：仅 `--omni` 使用，各 stage 的 YAML，可填内置文件名或引擎可读取的路径，不填则用模型默认。
+
+使用 `--omni` 时，`gpu_memory_utilization`、`max_model_len`、`tensor_parallel_size`、`dtype` 等改由 deploy YAML 决定。文本模型的参数不变。

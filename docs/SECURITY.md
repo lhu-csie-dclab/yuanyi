@@ -30,13 +30,13 @@ machines you do not control.**
 ```
 User ──HTTP──> Node A gateway (:50006)
                      │
-                     ├── local GPU is free ──> Node A's own vLLM        (stays on A)
+                     ├── local GPU is free ──> Node A's own vLLM-Omni        (stays on A)
                      │
                      └── local GPU is busy ──> libp2p stream ──> Node B
                                                                    │
                                               plaintext here ──────┤
                                                                    ▼
-                                                            Node B's vLLM (:8100)
+                                                            Node B's vLLM-Omni (:8100)
 ```
 
 When Node A's GPU is already busy, the dispatcher forwards the request to a peer
@@ -48,18 +48,18 @@ req, _ := http.NewRequestWithContext(ctx, "POST", path, bytes.NewReader(reqBytes
 req.Write(stream)
 ```
 
-Node B receives it, reconstructs the HTTP request, and hands it to its own local vLLM
+Node B receives it, reconstructs the HTTP request, and hands it to its own local vLLM-Omni
 (`p2p.go`, `/mooncake-proxy/1.0.0` handler):
 
 ```go
 req, err := http.ReadRequest(bufio.NewReader(s))    // full plaintext in Node B's memory
 req.URL.Host = fmt.Sprintf("127.0.0.1:%d", targetPort)
-resp, err := client.Do(req)                          // forwarded to B's vLLM
+resp, err := client.Do(req)                          // forwarded to B's vLLM-Omni
 resp.Write(s)                                        // response also passes through B
 ```
 
 Node B's operator needs no special tooling to read this. The traffic between the agent and its
-own vLLM is **unencrypted HTTP on loopback**, and the operator controls the process, the logs,
+own vLLM-Omni is **unencrypted HTTP on loopback**, and the operator controls the process, the logs,
 and the source code.
 
 ---
@@ -158,9 +158,9 @@ These were added after a security review and are verified by live testing:
 
 - **Proxy tunnel port allowlist** — the `/mooncake-proxy/1.0.0` handler previously forwarded to
   *any* localhost port on request. Combined with Ray's unauthenticated dashboard, any peer could
-  have achieved remote code execution on any node. Now restricted to the vLLM and Mooncake
+  have achieved remote code execution on any node. Now restricted to the vLLM-Omni and Mooncake
   bootstrap ports, with rejections logged durably.
-- **No shell interpolation in the vLLM launch path** — config values are passed as argv, so
+- **No shell interpolation in the vLLM-Omni launch path** — config values are passed as argv, so
   config content cannot become shell commands.
 - **Container hardening** — `cap_drop: ALL`, `no-new-privileges`, `pids_limit`, and read-only
   mounts for files the agent never writes.

@@ -492,6 +492,7 @@ func StartServerDispatch(app *App, h host.Host) {
 	mux.HandleFunc("/v1/chat/completions", app.ServerProxy.handleProxyRequest)
 	mux.HandleFunc("/v1/chat/completions/", app.ServerProxy.handleProxyRequest)
 	mux.HandleFunc("/mooncake_kv/", app.ServerProxy.handleKVTunnel)
+	registerMediaRoutes(mux, app, newHubMediaTransport(app.ServerProxy))
 	// Hub API routes go on their own mux so the identical handlers can be served over two
 	// transports: mounted here for local/HTTP callers, and handed to peers over libp2p by
 	// setupStreams (HubAPIProtocolID). The libp2p path is what other nodes actually use, which

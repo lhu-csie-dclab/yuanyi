@@ -481,7 +481,8 @@ func (n *NetworkNode) setupStreams() {
 		// Only inference counts: the same tunnel also carries Mooncake KV-transfer bootstrap
 		// calls (allowlisted on MooncakeBootstrapPort above), which are internal cache
 		// plumbing rather than API requests, and vLLM's own /health and /v1/models probes.
-		isInference := targetPort == uint16(n.app.Config.VLLM.Port) && strings.Contains(req.URL.Path, "/completions")
+		isInference := targetPort == uint16(n.app.Config.VLLM.Port) && (strings.Contains(req.URL.Path, "/completions") ||
+			(req.Method == http.MethodPost && isMediaPath(req.URL.Path)))
 		if isInference {
 			n.app.TUI.UpdateStats(func(st *Stats) {
 				st.requests++
@@ -489,7 +490,16 @@ func (n *NetworkNode) setupStreams() {
 			})
 		}
 
+		if targetPort == uint16(n.app.Config.VLLM.Port) {
+			if err := adjustVideoRequest(n.app, req); err != nil {
+				return // 對方中斷了上傳
+			}
+		}
+
 		client := &http.Client{Timeout: 60 * time.Second}
+		if isMediaPath(req.URL.Path) {
+			client.Timeout = mediaTunnelTimeout // 影片生成與下載常超過 60 秒
+		}
 		resp, err := client.Do(req)
 		if err != nil {
 			if isInference {
@@ -503,6 +513,16 @@ func (n *NetworkNode) setupStreams() {
 			return
 		}
 		defer resp.Body.Close()
+
+		if isInference && lacksChatAPI(req.URL.Path, resp) {
+			// Not work this node could do, so it counts neither as a request nor as an error.
+			n.app.TUI.UpdateStats(func(st *Stats) {
+				st.requests--
+				st.decode--
+			})
+			noChatResponse().Write(s)
+			return
+		}
 
 		if isInference {
 			n.app.TUI.UpdateStats(func(st *Stats) {

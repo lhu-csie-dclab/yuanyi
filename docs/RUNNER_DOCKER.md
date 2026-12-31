@@ -6,16 +6,33 @@ This document details process and container orchestration implemented in [`runne
 
 ## 🏃 Process Management (`runner.go`)
 
-`Runner` manages the lifecycle of the Ray Head cluster and vLLM inference engine processes.
+`Runner` manages the lifecycle of the Ray Head cluster and vLLM-Omni inference engine processes.
 
 ### Execution Modes
 
 1. **Direct Mode (Native All-in-One Container)**:
-   - Triggered when `ALL_IN_ONE=true`, `DIRECT_MODE=true`, or `/opt/dynamo/venv/bin/vllm` exists.
-   - Go agent acts as **PID 1**, natively executing Ray and vLLM commands via `os/exec`.
+   - Triggered when `ALL_IN_ONE=true`, `DIRECT_MODE=true`, or `vllm-omni` is on `PATH` and there is no Docker socket.
+   - Go agent acts as **PID 1**, natively executing Ray and vLLM-Omni commands via `os/exec`.
 2. **Container Mode (Host Docker CLI)**:
-   - Triggered on host systems without pre-baked vLLM environments.
+   - Triggered on host systems without pre-baked vLLM-Omni environments.
    - Launches containers via `docker run -d` and `docker exec`.
+
+### Text models and `--omni` models
+
+Both kinds run on the same `vllm-omni` executable, but not with the same arguments
+(`engine_args.go`):
+
+| | Text model (e.g. `Qwen3-4B-AWQ`) | Speech / image / video / omni model |
+| :--- | :--- | :--- |
+| Command | `vllm-omni serve <model>` | `vllm-omni serve <model> --omni` |
+| VRAM, TP, dtype, context length | From `config.json` | From the per-stage deploy YAML |
+| Mooncake KV connector | Yes (`--kv-transfer-config`) | No, P/D split for omni pipelines is still experimental upstream |
+
+`--omni` cannot be used for text models: vLLM-Omni 0.34.0 rejects them with "did not resolve to
+a registered Omni pipeline". `vllm.omni_mode` controls the choice, see [`CONFIG.md`](CONFIG.md).
+
+For Container Mode, build the engine image first:
+`docker build -f Dockerfile.vllm -t vllm-runtime-mooncake:latest .`
 
 ---
 
@@ -44,13 +61,30 @@ COPY . .
 COPY --from=web-builder /web/dist ./web-ui/dist
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o client .
 
-# Stage 2: Combined Runtime (CUDA 13 + vLLM + Ray + Go Client)
-FROM nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.2.1-cuda13
-RUN pip install --no-cache-dir "ray[default,adag]" "mooncake-transfer-engine-cuda13==0.3.10.post2"
+# Stage 2: Combined Runtime (CUDA 13 + vLLM-Omni + Ray + Go Client)
+FROM vllm/vllm-omni:v0.34.0
+
+# Only Ray is added: the base image already ships Mooncake for CUDA 13. Do not add Ray's
+# "adag" extra, it pulls cupy-cuda12x over the image's cupy-cuda13x.
+RUN uv pip install --system --no-cache "ray[default]"
+
+# The base image runs as root. docker-compose.yml drops every capability, and root without
+# CAP_DAC_OVERRIDE cannot write the bind-mounted config.json owned by the host user, so run
+# as uid 1000 like the previous runtime image did.
+RUN getent passwd 1000 >/dev/null || useradd --uid 1000 --create-home yuanyi
+RUN mkdir -p /home/yuanyi && chown 1000 /home/yuanyi /app
+ENV HOME=/home/yuanyi
+
 WORKDIR /app
+
+# Copy static Go client executable from builder
 COPY --from=builder /app/client /app/client
 
+USER 1000
+
 EXPOSE 50007 50006 8100 8998
+
+# Go agent acts as PID 1 native orchestrator for Ray and vLLM-Omni
 ENTRYPOINT ["/app/client"]
 ```
 

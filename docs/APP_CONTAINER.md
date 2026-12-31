@@ -27,7 +27,7 @@ Rather than allowing subsystems to initialize global variables or communicate th
 │  └───────────────┘ └───────────────┘ └───────────────┘ └────────┬────────┘  │
 │  ┌───────────────────────────────────────────────────────────┐  │           │
 │  │ Runner (runner.go)                                        │  │           │
-│  │ - Ray Head & vLLM Engine Process Orchestrator             │  │           │
+│  │ - Ray Head & vLLM-Omni Engine Process Orchestrator        │  │           │
 │  └───────────────────────────────────────────────────────────┘  │           │
 └─────────────────────────────────────────────────────────────────┼───────────┘
                                                                   │
@@ -46,9 +46,9 @@ Rather than allowing subsystems to initialize global variables or communicate th
 type App struct {
 	Config *ClientConfig // Parsed configuration settings from config.json (config.go)
 	TUI    *TUI          // Terminal user interface & log ring-buffers (tui.go)
-	Sys    *SysMonitor   // Hardware telemetry & vLLM Prometheus metrics scraper (sys.go)
+	Sys    *SysMonitor   // Hardware telemetry & vLLM-Omni Prometheus metrics scraper (sys.go)
 	P2P    *NetworkNode  // libp2p host, DHT, GossipSub & VIP proxy network (p2p.go)
-	Runner *Runner       // Ray Head & vLLM process/container orchestrator (runner.go)
+	Runner *Runner       // Ray Head & vLLM-Omni process/container orchestrator (runner.go)
 }
 ```
 
@@ -58,9 +58,9 @@ type App struct {
 | :--- | :--- | :--- | :--- |
 | **`Config`** | `*ClientConfig` | [`config.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/config.go) | Holds immutable runtime configuration parsed from `config.json` and environment variables. |
 | **`TUI`** | `*TUI` | [`tui.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/tui.go) | Manages terminal interface views (`tview`), log ring-buffers, and disk stats persistence (`stats.json`). |
-| **`Sys`** | `*SysMonitor` | [`sys.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/sys.go) | Scrapes vLLM Prometheus metrics (`http://localhost:8100/metrics`) and NVML GPU stats every 2 seconds. |
+| **`Sys`** | `*SysMonitor` | [`sys.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/sys.go) | Scrapes vLLM-Omni Prometheus metrics (`http://localhost:8100/metrics`) and NVML GPU stats every 2 seconds. |
 | **`P2P`** | `*NetworkNode` | [`p2p.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/p2p.go) | Handles libp2p encrypted private network (PSK), DHT bootstrapping, GossipSub broadcasting, and VIP proxies. |
-| **`Runner`** | `*Runner` | [`runner.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/runner.go) | Direct process manager starting `/opt/dynamo/venv/bin/ray` and `/opt/dynamo/venv/bin/vllm serve`. |
+| **`Runner`** | `*Runner` | [`runner.go`](file:///c:/Users/chich/Documents/vllm/mooncake2.0-client%20-%2020260818/runner.go) | Direct process manager starting `ray` and `vllm-omni serve`. |
 
 ---
 
@@ -90,7 +90,7 @@ Start(ctx)
   │
   ├─► 2. a.P2P.Start(ctx)             [Synchronous] Boot libp2p Host, DHT, GossipSub, & Proxy Gateway
   │
-  ├─► 3. go a.Runner.Start(ctx)       [Goroutine]   Start Ray Head & vLLM engine process asynchronously
+  ├─► 3. go a.Runner.Start(ctx)       [Goroutine]   Start Ray Head & vLLM-Omni engine process asynchronously
   │
   ├─► 4. go StartClientWebDashboard(a)[Goroutine]   Start Web Monitoring Dashboard HTTP server (Port 50007)
   │
@@ -102,7 +102,7 @@ Handles graceful teardown when the application receives an OS termination signal
 
 ```go
 func (a *App) Stop() {
-	a.Runner.Stop() // Terminate vLLM & Ray processes (Kill child PIDs)
+	a.Runner.Stop() // Terminate vLLM-Omni & Ray processes (Kill child PIDs)
 	a.P2P.Stop()    // Close libp2p host, cancel background loops, and close Badger DB
 }
 ```

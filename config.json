@@ -41,7 +41,7 @@
   "docker": {
     // 【容器名稱】執行 vLLM/Ray 的 Docker 容器名稱，清理時會以此名稱進行 docker rm -f
     "container_name": "vllm_node",
-    // 【Docker 映像檔】包含 vLLM 與 Mooncake 執行階段環境的 Image 名稱與標籤
+    // 【Docker 映像檔】包含 vLLM-Omni 與 Mooncake 執行階段環境的 Image 名稱與標籤 (由 Dockerfile.vllm 建置)
     "image": "vllm-runtime-mooncake:latest",
     // 【容器網路模式】host 表示共享宿主機網路，避免 NAT 影響 GPU NCCL 高速傳輸與 P2P 通訊
     "network": "host",
@@ -58,7 +58,7 @@
     "mooncake_path": "/data/mooncake.json"
   },
   
-  // 【vLLM 推論引擎啟動參數】(最終傳遞給 vllm serve 指令)
+  // 【vLLM 推論引擎啟動參數】(最終傳遞給 vllm-omni serve 指令)
   "vllm": {
     // 【對外模型名稱】使用者呼叫 OpenAI API 時傳入的 "model" 欄位名稱
     "model_name": "Qwen3-4B-AWQ",
@@ -81,6 +81,9 @@
     // 【Attention 後端】計算模組 (可選："FLASH_ATTN", "FLASHINFER", "XFORMERS")
     "attention_backend": "FLASH_ATTN",
     // 【Ray 資源分配策略】Ray 多卡佈局方式 (可選："SPREAD" 散佈於多卡, "PACK" 緊湊堆疊)
-    "placement_group_bundle_strategy": "SPREAD"
+    "placement_group_bundle_strategy": "SPREAD",
+    // 【Omni 模式】"auto" 依模型自動判斷是否加上 --omni, "on" 強制使用, "off" 一律以文字模型啟動
+    // 使用 --omni 時，上方的顯存/TP/dtype/KV 角色等參數改由各 stage 的 deploy YAML 控制
+    "omni_mode": "auto"
   }
 }

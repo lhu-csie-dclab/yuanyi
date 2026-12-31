@@ -22,7 +22,7 @@
 ## 🧭 Hub 模式提供什么
 
 任何 client 节点都可以开启 Hub 模式。开启后，这个节点仍会做一般 client 该做的所有事情
-（运行自己的 vLLM 推理、加入 P2P Swarm、提供自己的 OpenAI 网关），并额外承担以前需要独立
+（运行自己的 vLLM-Omni 推理、加入 P2P Swarm、提供自己的 OpenAI 网关），并额外承担以前需要独立
 Central Server 进程才能做的事：
 
 - 一份本机 SQLite 数据库（`peers.db`），追踪这个节点观察到的每一个 Peer：地址、GPU 信息、
@@ -46,7 +46,7 @@ Central Server 进程才能做的事：
 
 纯中继节点会：
 
-- **完全不跑本机推理**：不会启动 Ray 与 vLLM，因此**根本不需要 GPU**。
+- **完全不跑本机推理**：不会启动 Ray 与 vLLM-Omni，因此**根本不需要 GPU**。
 - **提供 libp2p Circuit Relay v2 中继服务**，让 NAT 后面的节点能通过它互相连线 —— 这就是贡献本身。
 - **同时运行 Hub 服务**（节点数据库、算分、拓扑 API）。`relay_only` 会自动隐含 `enabled`，
   所以你只需要设定这一个开关。
@@ -135,7 +135,7 @@ NAT 后面的节点中继并提供 Hub API，需要这些功能时列表里至�
 | :--- | :--- | :--- |
 | `p2p.server_addresses` | `[]` | Bootstrap/Hub 种子节点列表（推荐写法），PeerID 可省略，见 [`CONFIG.md`](CONFIG.md)。 |
 | `server_mode.enabled` | `false` | 是否为这个节点开启 Hub 模式。 |
-| `server_mode.relay_only` | `false` | 改为贡献中继而非 GPU 推理：不启动本机 vLLM，并广播 `role: "relay"` 让其他节点不要派工作过来。会自动隐含 `enabled`。 |
+| `server_mode.relay_only` | `false` | 改为贡献中继而非 GPU 推理：不启动本机 vLLM-Omni，并广播 `role: "relay"` 让其他节点不要派工作过来。会自动隐含 `enabled`。 |
 | `server_mode.p2p_port` | `50004` | 固定 libp2p 监听端口，供其他节点拨入。`enabled: false` 的节点也适用；非 Hub 节点在端口被占用时会改用随机端口。 |
 | `server_mode.proxy_port` | `50008` | 中央 Prefill/Decode 派发器 HTTP 端口。 |
 | `server_mode.expose_gateway` | `false` | `proxy_port` 的中央 OpenAI 兼容网关是否绑在所有接口而非只有 `127.0.0.1`。Swarm 内部不会调用它，大多数部署都不需要开。 |
@@ -190,7 +190,7 @@ curl -X POST http://<hub>:50008/hub/api/debug/reset_stats
 ```
 
 顺序反过来就毫无作用：下一轮 gossip（约 3 秒）就会把节点还在广播的旧值重新合并回来。另外要注
-意 token 计数会在约 2 秒内从 vLLM 自己的 Prometheus 累计值同步回来，要真正清掉必须连 vLLM 一起
+意 token 计数会在约 2 秒内从 vLLM-Omni 自己的 Prometheus 累计值同步回来，要真正清掉必须连 vLLM-Omni 一起
 重启；请求计数没有这种外部来源，清了就是永久的。
 
 Hub 仪表板本身没有自己的 `server_mode.*` 端口来放 UI——它的页面是同一个 Vue SPA 的一部分，跑在

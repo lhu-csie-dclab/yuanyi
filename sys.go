@@ -77,7 +77,7 @@ func (s *SysMonitor) GetMetrics() VLLMMetrics {
 // metricScraper 永續監控 Goroutine：
 // 每 2 秒透過 HTTP GET 爬取 http://localhost:8100/metrics (vLLM Prometheus 端點)。
 // 【計算邏輯說明】
-// 1. 解析以 `#` 開頭以外的行，提取 vllm:gpu_cache_usage_perc, vllm:num_requests_running 等 key/value。
+// 1. 解析以 `#` 開頭以外的行，提取 vllm:kv_cache_usage_perc, vllm:num_requests_running 等 key/value。
 // 2. 增量速率計算：
 //   - dt = 當前時間 - 上次時間 (秒)
 //   - PrefillSpeed = (當前 Prompt Tokens - 上次 Prompt Tokens) / dt
@@ -132,11 +132,17 @@ func (s *SysMonitor) metricScraper() {
 			valStr := strings.TrimSpace(parts[1])
 			val, _ := strconv.ParseFloat(valStr, 64)
 
-			// 匹配各項指標鍵名
-			if strings.HasPrefix(keyPart, "vllm:gpu_cache_usage_perc") {
+			// --omni 模式的指標帶有 stage 標籤。後段 stage (語音/圖片) 會重複計入同一個請求，
+			// 所以除了 KV Cache 之外只採計 stage 0。
+			laterStage := strings.Contains(keyPart, `stage="`) && !strings.Contains(keyPart, `stage="0"`)
+
+			// 匹配各項指標鍵名 (新版 vLLM 使用 kv_cache_usage_perc；Windows 的 vLLM 0.9.2 仍是 gpu_cache_usage_perc)
+			if strings.HasPrefix(keyPart, "vllm:kv_cache_usage_perc") || strings.HasPrefix(keyPart, "vllm:gpu_cache_usage_perc") {
 				if val > kvCache {
 					kvCache = val // 取多卡中最高的 KV Cache 使用率
 				}
+			} else if laterStage {
+				continue
 			} else if strings.HasPrefix(keyPart, "vllm:num_requests_running") {
 				requests += val
 			} else if strings.HasPrefix(keyPart, "vllm:request_prompt_tokens_total") || strings.HasPrefix(keyPart, "vllm:prompt_tokens_total") || strings.HasPrefix(keyPart, "vllm:num_prompt_tokens") {
