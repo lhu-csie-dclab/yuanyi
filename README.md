@@ -198,7 +198,7 @@ Available port mapping referenced across the system (`config.json`, `.env`, Pyth
 management — so you do not have to follow the manual steps below unless you want to.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/vllm-to-omni/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/main/install.sh -o install.sh
 bash install.sh
 ```
 
@@ -237,7 +237,7 @@ Install `git` on your system and clone the repository:
 sudo apt-get update && sudo apt-get install -y git git-lfs
 
 # Clone repository
-git clone -b vllm-to-omni https://github.com/lhu-csie-dclab/yuanyi.git
+git clone https://github.com/lhu-csie-dclab/yuanyi.git
 cd yuanyi
 ```
 

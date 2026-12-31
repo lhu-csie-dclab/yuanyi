@@ -191,7 +191,7 @@ flowchart TB
 否則不需要照著下面的步驟一步步做。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/vllm-to-omni/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/main/install.sh -o install.sh
 bash install.sh
 ```
 
@@ -229,7 +229,7 @@ bash install.sh uninstall  # 解除安裝（會詢問是否備份 swarm.key、�
 sudo apt-get update && sudo apt-get install -y git git-lfs
 
 # 複製儲存庫
-git clone -b vllm-to-omni https://github.com/lhu-csie-dclab/yuanyi.git
+git clone https://github.com/lhu-csie-dclab/yuanyi.git
 cd yuanyi
 ```
 

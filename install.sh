@@ -7,7 +7,7 @@
 # Handles install, uninstall, and model management (download / switch / delete)
 # from a single menu. Run with no arguments for the menu, or --help for flags.
 #
-#   curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/vllm-to-omni/install.sh -o install.sh
+#   curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/main/install.sh -o install.sh
 #   bash install.sh
 #
 # Add --example (or -y / --yes) anywhere in the arguments to skip every interactive prompt
@@ -40,8 +40,7 @@ for _i in "${!_args[@]}"; do
 done
 
 REPO_URL="https://github.com/lhu-csie-dclab/yuanyi.git"
-# main still ships the plain-vLLM runtime. Change this to main once vllm-to-omni is merged.
-REPO_BRANCH="vllm-to-omni"
+REPO_BRANCH="main"
 
 # Defaults. Every one of these can be overridden interactively during install.
 DEFAULT_MODEL="Qwen/Qwen3-4B-AWQ"
@@ -709,8 +708,8 @@ preflight_container_name() {
   die "Stopping before the build, which would fail on the name conflict."
 }
 
-# Moves an existing install to $REPO_BRANCH, including installs cloned from main, which a
-# plain "git pull" would leave on the old runtime. config.json is tracked but edited per
+# Moves an existing install to $REPO_BRANCH, including installs made from another branch, which
+# a plain "git pull" would leave there. config.json is tracked but edited per
 # node, so it is set aside during the switch and put back. Any other local edit makes git
 # refuse, and we stop rather than silently rebuild the old runtime.
 update_checkout() {

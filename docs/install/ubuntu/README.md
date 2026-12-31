@@ -13,7 +13,7 @@ handles uninstall and model management afterwards. If you just want a working no
 all you need:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/vllm-to-omni/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/main/install.sh -o install.sh
 bash install.sh
 ```
 
@@ -99,7 +99,7 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git git-lfs
-git clone -b vllm-to-omni https://github.com/lhu-csie-dclab/yuanyi.git
+git clone https://github.com/lhu-csie-dclab/yuanyi.git
 cd yuanyi
 ```
 

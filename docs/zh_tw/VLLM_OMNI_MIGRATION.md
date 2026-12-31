@@ -17,7 +17,7 @@
 | `runner.go` | 執行檔由 `/opt/dynamo/venv/bin/{vllm,ray}` 改為 PATH 上的 `vllm-omni`、`ray` | 新映像沒有 `/opt/dynamo`，無法啟動 |
 | `engine_args.go`（新檔）、`config.go`、`config.json` | 新增 `omni_mode`（預設 `auto`）與選填的 `deploy_config`，決定是否加上 `--omni` | 語音／圖片／影片／omni 模型必須有 `--omni`，文字模型加了則會被拒絕啟動 |
 | `sys.go` | KV Cache 指標改讀 `vllm:kv_cache_usage_perc`，舊名仍相容；`--omni` 時請求與 token 只計 stage 0 | 儀表板的 KV 使用率會一直是 0，`--omni` 時 token 會重複計算 |
-| `install.sh` | 複製與更新時指定 `vllm-to-omni` 分支；更新時保留本機的 `config.json` | 會裝到 `main` 上的一般版 vLLM |
+| `install.sh` | 複製與更新時以 `REPO_BRANCH` 指定分支（開發期間為 `vllm-to-omni`，合併時改回 `main`）；更新時保留本機的 `config.json` | 會裝到 `main` 上的一般版 vLLM |
 
 ## 2. 啟動參數
 
@@ -68,7 +68,7 @@ vllm-omni serve <model> --omni --served-model-name <name> --port <port> [--deplo
 
 ## 7. 合併回 `main` 時
 
-`install.sh` 的 `REPO_BRANCH` 與檔頭網址，以及 README、`docs/install/` 內的安裝指令，要從 `vllm-to-omni` 改回 `main`。
+`install.sh` 的 `REPO_BRANCH` 與檔頭網址，以及 README、`docs/install/` 內的安裝指令，已從 `vllm-to-omni` 改回 `main`。合併之前用它安裝或更新，會裝到 `main` 上的一般版 vLLM。
 
 ## 8. 後續追加：影片、語音、圖片端點
 

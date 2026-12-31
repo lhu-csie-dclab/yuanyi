@@ -24,7 +24,7 @@ it (end of §6), [`install.sh`](../../../install.sh) takes over and replaces §7
 
 ```bash
 # run this INSIDE the LXC container, not on the Proxmox host
-curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/vllm-to-omni/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/lhu-csie-dclab/yuanyi/main/install.sh -o install.sh
 bash install.sh
 ```
 
@@ -309,7 +309,7 @@ git clone https://huggingface.co/Qwen/Qwen3-4B-AWQ     # ~2.5 GB
 
 ```bash
 cd /root
-git clone -b vllm-to-omni https://github.com/lhu-csie-dclab/yuanyi.git
+git clone https://github.com/lhu-csie-dclab/yuanyi.git
 cd yuanyi
 ```
 
